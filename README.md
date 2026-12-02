@@ -60,6 +60,10 @@ Regenerate placeholder sample assets if needed:
 ```powershell
 .\.venv\Scripts\python.exe scripts\generate_sample_assets.py
 ```
+Regenerate the Scene JSON Schema (`docs/scene.schema.json`) after model changes:
+```powershell
+.\.venv\Scripts\python.exe scripts\export_scene_schema.py
+```
 
 ### 3. Renderer (`renderer/`)
 ```powershell

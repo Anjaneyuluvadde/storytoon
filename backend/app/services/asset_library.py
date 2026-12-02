@@ -364,3 +364,37 @@ class AssetLibrary:
     def list_backgrounds(self) -> list[BackgroundResponse]:
         """Return all backgrounds ordered by tag with relative forward-slash URLs."""
         return [self.backgrounds[key].response for key in sorted(self.backgrounds)]
+
+    def list_sfx(self) -> list[SfxManifestItem]:
+        """Return all SFX manifest items ordered by tag."""
+        return [self.sfx[key] for key in sorted(self.sfx)]
+
+    def list_music(self) -> list[MusicManifestItem]:
+        """Return all music manifest items ordered by tag."""
+        return [self.music[key] for key in sorted(self.music)]
+
+    def get_character(self, char_id: str) -> CharacterManifest | None:
+        """Return validated character manifest for char_id, or None if unknown."""
+        loaded = self.characters.get(char_id)
+        return loaded.manifest if loaded is not None else None
+
+    def has_character(self, char_id: str) -> bool:
+        """Return True if char_id exists in the loaded asset library."""
+        return char_id in self.characters
+
+    def get_background(self, tag: str) -> BackgroundManifestItem | None:
+        """Return validated background manifest item for tag, or None if unknown."""
+        loaded = self.backgrounds.get(tag)
+        return loaded.manifest if loaded is not None else None
+
+    def has_background(self, tag: str) -> bool:
+        """Return True if background tag exists in the loaded asset library."""
+        return tag in self.backgrounds
+
+    def has_sfx(self, tag: str) -> bool:
+        """Return True if SFX tag exists in the loaded asset library."""
+        return tag in self.sfx
+
+    def has_music(self, tag: str) -> bool:
+        """Return True if music tag exists in the loaded asset library."""
+        return tag in self.music

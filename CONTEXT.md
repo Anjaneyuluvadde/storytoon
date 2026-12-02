@@ -31,9 +31,10 @@ StoryToon/
   docs/
     BUILD_NOTES.md
     DEFERRED_CHECKS.md
+    scene.schema.json
   backend/
     app/ (main.py, config.py, health.py, api/, services/, models/, schemas/, workers/)
-    scripts/ (generate_sample_assets.py)
+    scripts/ (generate_sample_assets.py, export_scene_schema.py)
     tests/
     Dockerfile
     pyproject.toml
@@ -89,3 +90,14 @@ StoryToon/
   - Docker Desktop is not yet installed locally (`docker` CLI not present). All Docker checks (`docker compose up`, Postgres/Redis containers, containerized `/health` with reachable DB/Redis) remain deferred in `docs/DEFERRED_CHECKS.md`.
   - `eslint@9.39.5` prints an EOL deprecation warning during `npm ci`; pinned intentionally until `eslint-config-next`'s transitive plugins support ESLint 10.
   - `starlette.testclient` logs a deprecation notice (`Using httpx with starlette.testclient is deprecated; install httpx2 instead`) during `pytest`; non-blocking.
+
+### Phase 3: Schemas (Completed in no-Docker mode)
+- **Built:**
+  - `backend/app/schemas/scene.py`: Strict Pydantic v2 models (`SceneDocument`, `Scene`, `SceneCharacter`, `DialogueLine`) and `StrEnum` types (`Position`, `Camera`, `TimeOfDay`, `Emotion`) matching the Scene JSON contract with `extra="forbid"`, `allow_inf_nan=False`, `Scene.id >= 1`, non-empty `title`/`speaker`/`id`/`background`, optional TTS/timeline fields (`audio_path`, `duration_sec`, `start_sec`, `start_frame`, `end_frame`) with `>= 0` and `end_frame >= start_frame` checks.
+  - `backend/app/services/asset_library.py`: Added public accessors (`list_sfx`, `list_music`, `get_character`, `has_character`, `get_background`, `has_background`, `has_sfx`, `has_music`).
+  - `backend/app/services/scene_validator.py`: Added `parse_scene_document` (handles malformed JSON and formats Pydantic errors with field paths), `validate_against_library` (checks max 3 chars/scene, duplicate chars/scenes, unknown IDs/tags/poses/expressions, narrator-exempt speaker presence & `DialogueLine.action` pose check, empty text/dialogue), and `apply_scene_defaults` (non-mutating, idempotent asset fallback repair + dropping unknown characters, leaving structural/content errors for re-validation).
+  - `backend/scripts/export_scene_schema.py` & `docs/scene.schema.json`: Deterministic JSON Schema export (UTF-8 without BOM, LF endings, sorted keys, `ensure_ascii=False`).
+  - `backend/tests/test_scene_schema.py` & `backend/tests/test_asset_library.py`: 25 new schema/validator tests (including Hindi Devanagari JSON round-trip and schema freshness) plus public accessor tests.
+- **Decisions made:**
+  - Empty dialogue `text` and empty `Scene.dialogue` are allowed structurally at Pydantic parse time so `validate_against_library` reports them as readable errors without raising; enum values, extra fields, `Scene.id >= 1`, timing ranges, and required non-empty identifiers remain strict at parse time.
+  - `apply_scene_defaults` drops unknown characters and repairs invalid asset references deterministically (tie-breaking backgrounds alphabetically by tag) while never inventing characters or auto-fixing structural/dialogue-content errors.

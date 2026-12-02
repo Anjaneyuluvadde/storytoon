@@ -271,3 +271,32 @@ def test_media_assets_rejects_symlink_escape(
     with _test_app(assets_root) as client:
         resp = client.get("/media/assets/escape.txt")
         assert resp.status_code == 400
+
+
+def test_asset_library_public_accessors() -> None:
+    """Public AssetLibrary accessors expose sorted metadata and existence lookups."""
+    library = AssetLibrary.load(REPO_ROOT / "assets")
+
+    assert library.has_character("ramu") is True
+    assert library.has_character("unknown_char") is False
+    ramu = library.get_character("ramu")
+    assert ramu is not None
+    assert ramu.default_pose == "standing"
+    assert library.get_character("unknown_char") is None
+
+    assert library.has_background("village_road_day") is True
+    assert library.has_background("unknown_bg") is False
+    bg = library.get_background("village_road_day")
+    assert bg is not None
+    assert bg.time_of_day == "day"
+    assert library.get_background("unknown_bg") is None
+
+    sfx_tags = [item.tag for item in library.list_sfx()]
+    assert sfx_tags == sorted(sfx_tags)
+    assert library.has_sfx("birds") is True
+    assert library.has_sfx("missing_sfx") is False
+
+    music_tags = [item.tag for item in library.list_music()]
+    assert music_tags == sorted(music_tags)
+    assert library.has_music("light_village") is True
+    assert library.has_music("missing_music") is False

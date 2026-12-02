@@ -1,0 +1,301 @@
+{
+  "$defs": {
+    "Camera": {
+      "description": "Allowed camera motion presets for a scene.",
+      "enum": [
+        "static",
+        "slow_zoom_in",
+        "slow_zoom_out",
+        "pan_left",
+        "pan_right"
+      ],
+      "title": "Camera",
+      "type": "string"
+    },
+    "DialogueLine": {
+      "additionalProperties": false,
+      "description": "Single spoken or narrated line inside a scene.",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Action"
+        },
+        "audio_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audio Path"
+        },
+        "duration_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
+        "emotion": {
+          "$ref": "#/$defs/Emotion"
+        },
+        "end_frame": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Frame"
+        },
+        "speaker": {
+          "title": "Speaker",
+          "type": "string"
+        },
+        "start_frame": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Frame"
+        },
+        "start_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Sec"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "speaker",
+        "text",
+        "emotion"
+      ],
+      "title": "DialogueLine",
+      "type": "object"
+    },
+    "Emotion": {
+      "description": "Allowed dialogue emotions mapped to character expressions.",
+      "enum": [
+        "neutral",
+        "happy",
+        "angry",
+        "sad",
+        "surprised"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    },
+    "Position": {
+      "description": "Allowed horizontal character placement slots in a scene.",
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "title": "Position",
+      "type": "string"
+    },
+    "Scene": {
+      "additionalProperties": false,
+      "description": "Single cartoon scene matching the Scene JSON contract.",
+      "properties": {
+        "background": {
+          "title": "Background",
+          "type": "string"
+        },
+        "camera": {
+          "$ref": "#/$defs/Camera"
+        },
+        "characters": {
+          "items": {
+            "$ref": "#/$defs/SceneCharacter"
+          },
+          "title": "Characters",
+          "type": "array"
+        },
+        "dialogue": {
+          "items": {
+            "$ref": "#/$defs/DialogueLine"
+          },
+          "title": "Dialogue",
+          "type": "array"
+        },
+        "duration_sec": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Sec"
+        },
+        "end_frame": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End Frame"
+        },
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "music": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Music"
+        },
+        "sfx": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Sfx",
+          "type": "array"
+        },
+        "start_frame": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Frame"
+        },
+        "time_of_day": {
+          "$ref": "#/$defs/TimeOfDay"
+        }
+      },
+      "required": [
+        "id",
+        "background",
+        "time_of_day",
+        "camera"
+      ],
+      "title": "Scene",
+      "type": "object"
+    },
+    "SceneCharacter": {
+      "additionalProperties": false,
+      "description": "Character placement and initial visual state in a scene.",
+      "properties": {
+        "expression": {
+          "title": "Expression",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "pose": {
+          "title": "Pose",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "pose",
+        "expression"
+      ],
+      "title": "SceneCharacter",
+      "type": "object"
+    },
+    "TimeOfDay": {
+      "description": "Allowed lighting / time-of-day categories for a scene.",
+      "enum": [
+        "day",
+        "evening",
+        "night",
+        "indoor"
+      ],
+      "title": "TimeOfDay",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Root Scene JSON contract returned by the script analyzer and editor.",
+  "properties": {
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/Scene"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "title",
+    "scenes"
+  ],
+  "title": "SceneDocument",
+  "type": "object"
+}
