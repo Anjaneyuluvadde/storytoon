@@ -182,15 +182,52 @@ def test_settings_redact_secret_keys() -> None:
     settings = Settings(
         app_env="test",
         database_url="postgresql+psycopg://u:p@localhost:5432/db",
+        gemini_api_key="AIzaSyFakeGeminiSecretValue1234567890",
         anthropic_api_key="sk-ant-secret-value",
         elevenlabs_api_key="el-secret-value",
         azure_speech_key="az-secret-value",
         _env_file=None,
     )
     rendered = repr(settings)
+    assert "AIzaSyFakeGeminiSecretValue1234567890" not in rendered
     assert "sk-ant-secret-value" not in rendered
     assert "el-secret-value" not in rendered
     assert "az-secret-value" not in rendered
+
+
+def test_settings_llm_provider_and_model_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LLM_PROVIDER and LLM_MODEL load from environment with provider-appropriate defaults."""
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    gemini_default = Settings(
+        app_env="test",
+        database_url="postgresql+psycopg://u:p@localhost:5432/db",
+        _env_file=None,
+    )
+    assert gemini_default.llm_provider == "gemini"
+    assert gemini_default.llm_model == "gemini-3.8-flash"
+
+    anthropic_default = Settings(
+        app_env="test",
+        database_url="postgresql+psycopg://u:p@localhost:5432/db",
+        llm_provider="anthropic",
+        _env_file=None,
+    )
+    assert anthropic_default.llm_provider == "anthropic"
+    assert anthropic_default.llm_model == "claude-sonnet-5-5"
+
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "gemini-4-hydrogen")
+    from_env = Settings(
+        app_env="test",
+        database_url="postgresql+psycopg://u:p@localhost:5432/db",
+        _env_file=None,
+    )
+    assert from_env.llm_provider == "gemini"
+    assert from_env.llm_model == "gemini-4-hydrogen"
 
 
 def test_settings_reject_invalid_fps() -> None:

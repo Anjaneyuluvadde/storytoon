@@ -1,0 +1,185 @@
+import logging
+from typing import Any
+
+import httpx2
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
+
+from app.services.llm.base import (
+    LLMApiError,
+    LLMConfigError,
+    LLMOutputError,
+    LLMResponse,
+    format_error_detail,
+    redact_secret,
+)
+
+logger = logging.getLogger("storytoon.llm.gemini")
+
+
+def _extract_gemini_error_detail(
+    exc: genai_errors.APIError, api_key_secret: str | None
+) -> tuple[str | None, str]:
+    """Extract redacted, truncated (<=300 chars) status/type and message without headers."""
+    error_type: str | None = (
+        exc.status if isinstance(exc.status, str) and exc.status.strip() else None
+    )
+    error_msg: str | None = (
+        exc.message if isinstance(exc.message, str) and exc.message.strip() else None
+    )
+
+    details = getattr(exc, "details", None)
+    if isinstance(details, dict):
+        err_obj = details.get("error")
+        if isinstance(err_obj, dict):
+            if error_type is None:
+                raw_type = err_obj.get("status") or err_obj.get("type")
+                if isinstance(raw_type, str) and raw_type.strip():
+                    error_type = raw_type.strip()
+            if error_msg is None and isinstance(err_obj.get("message"), str):
+                error_msg = err_obj["message"].strip() or None
+        if error_type is None:
+            raw_top_type = details.get("status") or details.get("type")
+            if isinstance(raw_top_type, str) and raw_top_type.strip():
+                error_type = raw_top_type.strip()
+        if error_msg is None and isinstance(details.get("message"), str):
+            error_msg = details["message"].strip() or None
+
+    formatted = format_error_detail(
+        error_type=error_type,
+        error_message=error_msg,
+        api_key_secret=api_key_secret,
+    )
+    return error_type, formatted
+
+
+class GeminiProvider:
+    """LLMProvider backed by Google's official google-genai SDK."""
+
+    provider_name = "gemini"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        response_mime_type: str | None = "application/json",
+        thinking_level: str | None = None,
+        client: Any | None = None,
+    ) -> None:
+        cleaned_key = api_key.strip()
+        if not cleaned_key and client is None:
+            raise LLMConfigError(
+                "GEMINI_API_KEY is missing or empty. Set GEMINI_API_KEY in .env."
+            )
+        self._api_key = cleaned_key
+        self._model = model
+        self._response_mime_type = response_mime_type
+        self._thinking_level = thinking_level
+        self._client = client
+
+    def build_config(
+        self,
+        *,
+        system: str,
+        max_tokens: int,
+    ) -> genai_types.GenerateContentConfig:
+        """Build GenerateContentConfig for a request."""
+        thinking_config = (
+            genai_types.ThinkingConfig(
+                thinking_level=genai_types.ThinkingLevel(self._thinking_level)
+            )
+            if self._thinking_level is not None
+            else None
+        )
+        return genai_types.GenerateContentConfig(
+            system_instruction=system if system.strip() else None,
+            max_output_tokens=max_tokens,
+            response_mime_type=self._response_mime_type,
+            thinking_config=thinking_config,
+        )
+
+    def generate(
+        self,
+        system: str,
+        user: str,
+        max_tokens: int,
+        timeout_sec: float,
+    ) -> LLMResponse:
+        """Call Gemini generate_content and return normalized text and token counts."""
+        timeout_ms = max(1, int(round(timeout_sec * 1000)))
+        client = (
+            self._client
+            if self._client is not None
+            else genai.Client(
+                api_key=self._api_key,
+                http_options=genai_types.HttpOptions(timeout=timeout_ms),
+            )
+        )
+        config = self.build_config(system=system, max_tokens=max_tokens)
+
+        try:
+            response = client.models.generate_content(
+                model=self._model,
+                contents=user,
+                config=config,
+            )
+        except genai_errors.APIError as exc:
+            raw_code = getattr(exc, "code", None)
+            status_code = raw_code if raw_code is not None else "unknown"
+            error_type, detail = _extract_gemini_error_detail(exc, self._api_key)
+            logger.warning(
+                "LLM provider=%s status error %s (model=%s): %s",
+                self.provider_name,
+                status_code,
+                self._model,
+                detail,
+            )
+            upper_type = (error_type or "").upper()
+            suffix = f": {detail}" if detail else "."
+            if raw_code in (401, 403) or upper_type in (
+                "UNAUTHENTICATED",
+                "PERMISSION_DENIED",
+            ):
+                raise LLMApiError(
+                    f"{self.provider_name} API authentication failed (HTTP {status_code}){suffix}"
+                ) from exc
+            if raw_code == 429 or upper_type == "RESOURCE_EXHAUSTED":
+                raise LLMApiError(
+                    f"{self.provider_name} API rate limit exceeded (HTTP {status_code}){suffix}"
+                ) from exc
+            raise LLMApiError(
+                f"{self.provider_name} API returned HTTP {status_code}{suffix}"
+            ) from exc
+        except (httpx2.TimeoutException, TimeoutError) as exc:
+            logger.warning(
+                "LLM provider=%s request timed out (model=%s).",
+                self.provider_name,
+                self._model,
+            )
+            raise LLMApiError(f"{self.provider_name} API request timed out.") from exc
+        except (httpx2.HTTPError, OSError) as exc:
+            safe_detail = redact_secret(str(exc), self._api_key).strip()[:300]
+            logger.warning(
+                "LLM provider=%s connection error (model=%s): %s",
+                self.provider_name,
+                self._model,
+                safe_detail,
+            )
+            raise LLMApiError(f"Unable to reach {self.provider_name} API.") from exc
+
+        raw_text = (getattr(response, "text", None) or "").strip()
+        if not raw_text:
+            raise LLMOutputError(
+                f"{self.provider_name} returned an empty response with no text content."
+            )
+
+        usage = getattr(response, "usage_metadata", None)
+        input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+        output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+        return LLMResponse(
+            text=raw_text,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )

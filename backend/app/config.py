@@ -2,10 +2,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 
 
 class ConfigurationError(RuntimeError):
@@ -29,8 +31,10 @@ class Settings(BaseSettings):
     storage_dir: Path = Field(default_factory=lambda: REPO_ROOT / "storage")
     video_fps: int = Field(default=30, ge=1, le=120)
 
+    llm_provider: Literal["anthropic", "gemini"] = "gemini"
+    llm_model: str = DEFAULT_GEMINI_MODEL
+    gemini_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
-    anthropic_model: str = "claude-sonnet-5-5"
     max_script_words: int = Field(default=20000, ge=1, le=200000)
     analyzer_timeout_sec: float = Field(default=60.0, gt=0.0, le=600.0)
     analyzing_stale_timeout_sec: int = Field(default=300, ge=1, le=86400)
@@ -56,7 +60,7 @@ class Settings(BaseSettings):
         return path.resolve()
 
     @field_validator(
-        "anthropic_model",
+        "llm_model",
         "azure_speech_region",
         "database_url",
         "narrator_voice_elevenlabs_hi",
@@ -70,6 +74,14 @@ class Settings(BaseSettings):
         if not stripped:
             raise ValueError("Configuration string must not be empty.")
         return stripped
+
+    @model_validator(mode="after")
+    def _default_model_for_provider(self) -> "Settings":
+        if "llm_model" not in self.model_fields_set:
+            self.llm_model = (
+                DEFAULT_GEMINI_MODEL if self.llm_provider == "gemini" else DEFAULT_ANTHROPIC_MODEL
+            )
+        return self
 
     @field_validator("redis_url", mode="before")
     @classmethod
@@ -86,6 +98,16 @@ class Settings(BaseSettings):
             for origin in self.backend_cors_origins.split(",")
             if origin.strip()
         ]
+
+    def llm_api_key_secrets(self) -> list[str]:
+        """Return non-empty configured LLM API key secrets for redaction."""
+        secrets: list[str] = []
+        for candidate in (self.gemini_api_key, self.anthropic_api_key):
+            if candidate is not None:
+                val = candidate.get_secret_value().strip()
+                if val:
+                    secrets.append(val)
+        return secrets
 
     def get_narrator_voice(
         self,

@@ -6,8 +6,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_DIR.parent
@@ -18,15 +16,23 @@ from app.config import Settings  # noqa: E402
 from app.schemas.projects import ProjectLanguage  # noqa: E402
 from app.services.analyzer import analyze_script  # noqa: E402
 from app.services.asset_library import AssetLibrary  # noqa: E402
+from app.services.llm import LLMProvider, LLMResponse  # noqa: E402
 
 SAMPLES_DIR = REPO_ROOT / "samples"
 
 
-class _MockMessages:
-    def create(self, **kwargs: Any) -> Any:
-        messages = kwargs.get("messages", [])
-        last_user = messages[-1]["content"] if messages else ""
-        is_hindi = "सुबह की हल्की धूप" in last_user or "रामू" in last_user
+class _MockLLMProvider:
+    provider_name = "mock"
+
+    def generate(
+        self,
+        system: str,
+        user: str,
+        max_tokens: int,
+        timeout_sec: float,
+    ) -> LLMResponse:
+        _ = (system, max_tokens, timeout_sec)
+        is_hindi = "सुबह की हल्की धूप" in user or "रामू" in user
 
         if is_hindi:
             payload = {
@@ -148,14 +154,11 @@ class _MockMessages:
                 ],
             }
 
-        return SimpleNamespace(
-            content=[SimpleNamespace(type="text", text=json.dumps(payload, ensure_ascii=False))]
+        return LLMResponse(
+            text=json.dumps(payload, ensure_ascii=False),
+            input_tokens=100,
+            output_tokens=200,
         )
-
-
-class _MockAnthropicClient:
-    def __init__(self) -> None:
-        self.messages = _MockMessages()
 
 
 def _detect_language(filename: str) -> ProjectLanguage:
@@ -179,13 +182,14 @@ def run_evaluation(*, use_mock: bool = False) -> int:
         settings = Settings(
             app_env="test",
             database_url="postgresql+psycopg://storytoon:storytoon@localhost:5432/storytoon",
-            anthropic_api_key="sk-ant-mock-eval-key",
+            llm_provider="gemini",
+            gemini_api_key="AIza-mock-eval-key",
             _env_file=None,
         )
-        client: Any | None = _MockAnthropicClient()
+        provider: LLMProvider | None = _MockLLMProvider()
     else:
         settings = Settings()
-        client = None
+        provider = None
 
     total_needs_review = 0
     total_fallback_fixes = 0
@@ -201,7 +205,7 @@ def run_evaluation(*, use_mock: bool = False) -> int:
             language=lang,
             library=library,
             settings=settings,
-            client=client,
+            provider=provider,
         )
         scenes = result.document.scenes
         scene_count = len(scenes)

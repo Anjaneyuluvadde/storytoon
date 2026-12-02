@@ -5,12 +5,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import anthropic
-
 from app.config import Settings
 from app.schemas.projects import ProjectLanguage
 from app.schemas.scene import Scene, SceneDocument
 from app.services.asset_library import AssetLibrary
+from app.services.llm import (
+    LLMApiError,
+    LLMConfigError,
+    LLMOutputError,
+    LLMProvider,
+    create_llm_provider,
+    redact_secret,
+)
 from app.services.scene_validator import (
     apply_scene_defaults,
     parse_scene_document,
@@ -25,11 +31,27 @@ MAX_RETRIES_PER_CHUNK = 2
 MAX_OUTPUT_TOKENS = 4096
 
 _SCRIPT_TAG_PATTERN = re.compile(r"</?script_text\s*>", re.IGNORECASE)
-_ANTHROPIC_KEY_PATTERN = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
 _CODE_FENCE_PATTERN = re.compile(
     r"^\s*```(?:json)?\s*\r?\n?(.*?)\r?\n?\s*```\s*$",
     re.DOTALL | re.IGNORECASE,
 )
+
+__all__ = [
+    "AnalysisResult",
+    "AnalyzerApiError",
+    "AnalyzerConfigError",
+    "AnalyzerError",
+    "AnalyzerOutputError",
+    "CHUNK_WORD_LIMIT",
+    "MAX_OUTPUT_TOKENS",
+    "MAX_RETRIES_PER_CHUNK",
+    "PROMPT_PATH",
+    "analyze_script",
+    "build_system_prompt",
+    "build_user_prompt",
+    "redact_secret",
+    "split_script_into_chunks",
+]
 
 
 class AnalyzerError(RuntimeError):
@@ -57,14 +79,6 @@ class AnalysisResult:
     warnings: list[str]
     fallback_fixes_count: int
     remaining_errors: list[str]
-
-
-def redact_secret(text: str, secret: str | None = None) -> str:
-    """Remove any occurrence of the API key or sk-ant tokens from error/log text."""
-    cleaned = _ANTHROPIC_KEY_PATTERN.sub("[REDACTED]", text)
-    if secret and secret.strip():
-        cleaned = cleaned.replace(secret.strip(), "[REDACTED]")
-    return cleaned
 
 
 def _sanitize_script_delimiters(script_chunk: str) -> str:
@@ -226,130 +240,66 @@ def _strip_json_fences(raw_text: str) -> str:
     return raw_text.strip()
 
 
-def _extract_response_text(response: Any) -> str:
-    content = getattr(response, "content", None)
-    if not isinstance(content, list):
-        return ""
-    texts: list[str] = []
-    for block in content:
-        block_type = getattr(block, "type", None)
-        block_text = getattr(block, "text", None)
-        if block_type == "text" and isinstance(block_text, str):
-            texts.append(block_text)
-    return "\n".join(texts).strip()
-
-
-def _extract_status_error_detail(
-    exc: anthropic.APIStatusError, api_key_secret: str | None
-) -> str:
-    """Extract redacted, truncated (<=300 chars) error type/message without headers."""
-    error_type: str | None = exc.type if isinstance(exc.type, str) and exc.type.strip() else None
-    error_msg: str | None = (
-        exc.api_message
-        if isinstance(exc.api_message, str) and exc.api_message.strip()
-        else None
-    )
-
-    if isinstance(exc.body, dict):
-        err_obj = exc.body.get("error")
-        if isinstance(err_obj, dict):
-            if error_type is None and isinstance(err_obj.get("type"), str):
-                error_type = err_obj["type"].strip() or None
-            if error_msg is None and isinstance(err_obj.get("message"), str):
-                error_msg = err_obj["message"].strip() or None
-
-    if error_type and error_msg:
-        raw_detail = f"{error_type}: {error_msg}"
-    elif error_type:
-        raw_detail = error_type
-    elif error_msg:
-        raw_detail = error_msg
-    else:
-        raw_detail = ""
-
-    sanitized = redact_secret(raw_detail, api_key_secret).strip()
-    if len(sanitized) > 300:
-        return sanitized[:297] + "..."
-    return sanitized
-
-
-def _call_anthropic(
+def _call_provider(
     *,
-    client: Any,
-    model: str,
+    provider: LLMProvider,
     system_prompt: str,
-    messages: list[dict[str, str]],
-    api_key_secret: str | None,
+    user_prompt: str,
+    timeout_sec: float,
 ) -> str:
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=MAX_OUTPUT_TOKENS,
+        response = provider.generate(
             system=system_prompt,
-            messages=messages,
+            user=user_prompt,
+            max_tokens=MAX_OUTPUT_TOKENS,
+            timeout_sec=timeout_sec,
         )
-    except anthropic.AuthenticationError as exc:
-        detail = _extract_status_error_detail(exc, api_key_secret)
-        logger.warning("Anthropic authentication error (model=%s): %s", model, detail)
-        suffix = f" ({detail})" if detail else ""
-        raise AnalyzerApiError(
-            f"Anthropic API authentication failed. Check ANTHROPIC_API_KEY.{suffix}"
-        ) from exc
-    except anthropic.APITimeoutError as exc:
-        logger.warning("Anthropic request timed out (model=%s).", model)
-        raise AnalyzerApiError("Anthropic API request timed out.") from exc
-    except anthropic.RateLimitError as exc:
-        detail = _extract_status_error_detail(exc, api_key_secret)
-        logger.warning("Anthropic rate limit exceeded (model=%s): %s", model, detail)
-        suffix = f" ({detail})" if detail else ""
-        raise AnalyzerApiError(
-            f"Anthropic API rate limit exceeded. Please retry later.{suffix}"
-        ) from exc
-    except anthropic.APIConnectionError as exc:
-        logger.warning("Anthropic connection error (model=%s).", model)
-        raise AnalyzerApiError("Unable to reach Anthropic API.") from exc
-    except anthropic.APIStatusError as exc:
-        status_code = getattr(exc, "status_code", "unknown")
-        detail = _extract_status_error_detail(exc, api_key_secret)
-        logger.warning(
-            "Anthropic status error %s (model=%s): %s", status_code, model, detail
-        )
-        msg = (
-            f"Anthropic API returned HTTP {status_code}: {detail}"
-            if detail
-            else f"Anthropic API returned HTTP {status_code}."
-        )
-        raise AnalyzerApiError(msg) from exc
-    except anthropic.AnthropicError as exc:
-        safe_detail = redact_secret(str(exc), api_key_secret)[:300]
-        logger.warning("Anthropic client error: %s", safe_detail)
-        raise AnalyzerApiError(f"Anthropic API error: {safe_detail}") from exc
+    except LLMConfigError as exc:
+        raise AnalyzerConfigError(str(exc)) from exc
+    except LLMApiError as exc:
+        raise AnalyzerApiError(str(exc)) from exc
+    except LLMOutputError as exc:
+        raise AnalyzerOutputError(str(exc)) from exc
 
-    raw_text = _extract_response_text(response)
+    raw_text = response.text.strip()
     if not raw_text:
-        raise AnalyzerOutputError("Anthropic returned an empty response with no text content.")
+        raise AnalyzerOutputError("LLM returned an empty response with no text content.")
     return raw_text
+
+
+def _build_retry_user_prompt(
+    *,
+    base_user_prompt: str,
+    previous_reply: str,
+    feedback: str,
+) -> str:
+    clipped_reply = previous_reply.strip()
+    if len(clipped_reply) > 8000:
+        clipped_reply = clipped_reply[:8000] + "\n...[truncated]"
+    return (
+        f"{base_user_prompt}\n\n"
+        f"Previous invalid JSON response:\n{clipped_reply}\n\n"
+        f"{feedback}"
+    )
 
 
 def _analyze_chunk(
     *,
-    client: Any,
-    model: str,
+    provider: LLMProvider,
     system_prompt: str,
     user_prompt: str,
     library: AssetLibrary,
-    api_key_secret: str | None,
+    timeout_sec: float,
 ) -> tuple[SceneDocument, list[str]]:
-    messages: list[dict[str, str]] = [{"role": "user", "content": user_prompt}]
+    current_user_prompt = user_prompt
     last_errors: list[str] = []
 
     for attempt in range(MAX_RETRIES_PER_CHUNK + 1):
-        raw_reply = _call_anthropic(
-            client=client,
-            model=model,
+        raw_reply = _call_provider(
+            provider=provider,
             system_prompt=system_prompt,
-            messages=messages,
-            api_key_secret=api_key_secret,
+            user_prompt=current_user_prompt,
+            timeout_sec=timeout_sec,
         )
         cleaned_json = _strip_json_fences(raw_reply)
         parsed_doc, parse_errors = parse_scene_document(cleaned_json)
@@ -361,15 +311,13 @@ def _analyze_chunk(
                 raise AnalyzerOutputError(
                     f"Analyzer returned invalid Scene JSON after {attempt + 1} attempts: {joined}"
                 )
-            messages.append({"role": "assistant", "content": raw_reply})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "Your previous JSON failed schema parsing. Return valid JSON ONLY fixing "
-                        "these errors:\n- " + "\n- ".join(last_errors)
-                    ),
-                }
+            current_user_prompt = _build_retry_user_prompt(
+                base_user_prompt=user_prompt,
+                previous_reply=raw_reply,
+                feedback=(
+                    "Your previous JSON failed schema parsing. Return valid JSON ONLY fixing "
+                    "these errors:\n- " + "\n- ".join(last_errors)
+                ),
             )
             continue
 
@@ -382,16 +330,14 @@ def _analyze_chunk(
             repaired_doc, fixes, _remaining = apply_scene_defaults(parsed_doc, library)
             return repaired_doc, fixes
 
-        messages.append({"role": "assistant", "content": raw_reply})
-        messages.append(
-            {
-                "role": "user",
-                "content": (
-                    "Your previous JSON used invalid library references or violated scene rules. "
-                    "Return valid JSON ONLY fixing these errors:\n- "
-                    + "\n- ".join(validation_errors)
-                ),
-            }
+        current_user_prompt = _build_retry_user_prompt(
+            base_user_prompt=user_prompt,
+            previous_reply=raw_reply,
+            feedback=(
+                "Your previous JSON used invalid library references or violated scene rules. "
+                "Return valid JSON ONLY fixing these errors:\n- "
+                + "\n- ".join(validation_errors)
+            ),
         )
 
     raise AnalyzerOutputError(
@@ -406,31 +352,21 @@ def analyze_script(
     language: ProjectLanguage,
     library: AssetLibrary,
     settings: Settings,
-    client: Any | None = None,
+    provider: LLMProvider | None = None,
 ) -> AnalysisResult:
     """Analyze a script into a SceneDocument, retrying errors and applying safe defaults."""
-    api_key_secret = (
-        settings.anthropic_api_key.get_secret_value().strip()
-        if settings.anthropic_api_key is not None
-        else ""
-    )
-    if not api_key_secret:
-        raise AnalyzerConfigError(
-            "ANTHROPIC_API_KEY is missing or empty. Set ANTHROPIC_API_KEY in .env before analyzing."
-        )
+    if provider is None:
+        try:
+            resolved_provider = create_llm_provider(settings)
+        except LLMConfigError as exc:
+            raise AnalyzerConfigError(str(exc)) from exc
+    else:
+        resolved_provider = provider
 
     chunks = split_script_into_chunks(script, max_words=CHUNK_WORD_LIMIT)
     if not chunks:
         raise AnalyzerOutputError("Script must not be empty.")
 
-    resolved_client = (
-        client
-        if client is not None
-        else anthropic.Anthropic(
-            api_key=api_key_secret,
-            timeout=settings.analyzer_timeout_sec,
-        )
-    )
     system_prompt = build_system_prompt(selected_characters, language, library)
 
     merged_scenes: list[Scene] = []
@@ -448,12 +384,11 @@ def analyze_script(
             next_scene_id=next_scene_id,
         )
         chunk_doc, chunk_fixes = _analyze_chunk(
-            client=resolved_client,
-            model=settings.anthropic_model,
+            provider=resolved_provider,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             library=library,
-            api_key_secret=api_key_secret,
+            timeout_sec=settings.analyzer_timeout_sec,
         )
         all_fixes.extend(chunk_fixes)
         if document_title is None:

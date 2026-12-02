@@ -99,7 +99,7 @@ def analyze_project(
     """Analyze a project's script into Scene JSON using a threadpool worker."""
     settings = _get_settings(request)
     library = _get_library(request)
-    client = getattr(request.app.state, "analyzer_client", None)
+    provider = getattr(request.app.state, "llm_provider", None)
 
     project = db.get(Project, project_id)
     if project is None:
@@ -125,11 +125,7 @@ def analyze_project(
     db.commit()
     db.refresh(project)
 
-    api_key_secret = (
-        settings.anthropic_api_key.get_secret_value()
-        if settings.anthropic_api_key is not None
-        else None
-    )
+    api_key_secrets = settings.llm_api_key_secrets()
 
     try:
         result = analyze_script(
@@ -138,24 +134,24 @@ def analyze_project(
             language=cast(ProjectLanguage, project.language),
             library=library,
             settings=settings,
-            client=client,
+            provider=provider,
         )
     except AnalyzerConfigError as exc:
-        safe_msg = redact_secret(str(exc), api_key_secret)
+        safe_msg = redact_secret(str(exc), api_key_secrets)
         project.status = "failed"
         project.error_message = safe_msg
         project.updated_at = utc_now()
         db.commit()
         raise HTTPException(status_code=503, detail=safe_msg) from exc
     except AnalyzerApiError as exc:
-        safe_msg = redact_secret(str(exc), api_key_secret)
+        safe_msg = redact_secret(str(exc), api_key_secrets)
         project.status = "failed"
         project.error_message = safe_msg
         project.updated_at = utc_now()
         db.commit()
         raise HTTPException(status_code=502, detail=safe_msg) from exc
     except AnalyzerOutputError as exc:
-        safe_msg = redact_secret(str(exc), api_key_secret)
+        safe_msg = redact_secret(str(exc), api_key_secrets)
         project.status = "failed"
         project.error_message = safe_msg
         project.updated_at = utc_now()
