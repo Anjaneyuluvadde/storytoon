@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     azure_speech_key: SecretStr | None = None
     azure_speech_region: str = "centralindia"
 
+    narrator_voice_elevenlabs_hi: str = "narrator-elevenlabs-hi"
+    narrator_voice_elevenlabs_en: str = "narrator-elevenlabs-en"
+    narrator_voice_azure_hi: str = "hi-IN-MadhurNeural"
+    narrator_voice_azure_en: str = "en-IN-NeerjaNeural"
+
     database_url: str = Field(...)
     redis_url: str | None = None
 
@@ -47,7 +52,15 @@ class Settings(BaseSettings):
             return (Path.cwd() / path).resolve()
         return path.resolve()
 
-    @field_validator("anthropic_model", "azure_speech_region", "database_url")
+    @field_validator(
+        "anthropic_model",
+        "azure_speech_region",
+        "database_url",
+        "narrator_voice_elevenlabs_hi",
+        "narrator_voice_elevenlabs_en",
+        "narrator_voice_azure_hi",
+        "narrator_voice_azure_en",
+    )
     @classmethod
     def _require_non_empty(cls, value: str) -> str:
         stripped = value.strip()
@@ -70,6 +83,20 @@ class Settings(BaseSettings):
             for origin in self.backend_cors_origins.split(",")
             if origin.strip()
         ]
+
+    def get_narrator_voice(
+        self,
+        provider: Literal["elevenlabs", "azure"],
+        language: Literal["hi", "en"],
+    ) -> str:
+        """Return configured narrator voice ID for a TTS provider and language."""
+        mapping: dict[tuple[str, str], str] = {
+            ("elevenlabs", "hi"): self.narrator_voice_elevenlabs_hi,
+            ("elevenlabs", "en"): self.narrator_voice_elevenlabs_en,
+            ("azure", "hi"): self.narrator_voice_azure_hi,
+            ("azure", "en"): self.narrator_voice_azure_en,
+        }
+        return mapping[(provider, language)]
 
 
 def load_settings(env_file: str | Path | None = None) -> Settings:

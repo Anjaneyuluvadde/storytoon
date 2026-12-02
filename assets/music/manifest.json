@@ -1,0 +1,20 @@
+[
+  {
+    "tag": "light_village",
+    "description": "Cheerful acoustic village background loop.",
+    "mood": "light",
+    "file": "light_village.wav"
+  },
+  {
+    "tag": "tense",
+    "description": "Low suspenseful background loop.",
+    "mood": "tense",
+    "file": "tense.wav"
+  },
+  {
+    "tag": "sad",
+    "description": "Gentle melancholic background loop.",
+    "mood": "sad",
+    "file": "sad.wav"
+  }
+]

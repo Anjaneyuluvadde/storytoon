@@ -1,0 +1,12 @@
+[
+  {
+    "tag": "birds",
+    "description": "Morning birds chirping outdoors.",
+    "file": "birds.wav"
+  },
+  {
+    "tag": "door_knock",
+    "description": "Three knocks on a wooden door.",
+    "file": "door_knock.wav"
+  }
+]

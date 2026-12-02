@@ -41,7 +41,7 @@ Invoke-Step -Title "Backend: ruff" -WorkingDirectory (Join-Path $RepoRoot "backe
 }
 
 Invoke-Step -Title "Backend: mypy" -WorkingDirectory (Join-Path $RepoRoot "backend") -Command {
-    & $BackendPython -m mypy app tests
+    & $BackendPython -m mypy app tests scripts
 }
 
 Invoke-Step -Title "Backend: pytest" -WorkingDirectory (Join-Path $RepoRoot "backend") -Command {

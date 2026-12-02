@@ -4,10 +4,11 @@
 StoryToon turns a Hindi or English script plus selected characters into an animated 2D cartoon MP4.
 
 - **Golden rule:** The LLM never invents visuals. It only chooses from a fixed asset library (`assets/` characters, poses, expressions, backgrounds, SFX, and music).
+- **Security boundary:** **Remotion Studio and renderer processes must never be exposed publicly** (they run strictly as internal/local worker tooling).
 - **Architecture pipeline:**
   `Script + Selected Characters` -> `Analyzer (Claude API, strict JSON)` -> `Validator (Pydantic + Asset Library)` -> `TTS per Dialogue Line (ElevenLabs / Azure Neural TTS, FFmpeg loudnorm, ffprobe duration)` -> `Timeline Builder (timeline.json in frames)` -> `Remotion Renderer (scene by scene, parallel)` -> `FFmpeg Concat + Music + Watermark` -> `Final MP4`
 - **Tech stack:**
-  - Backend: Python 3.12 (`3.11+`), FastAPI `0.165.0`, Pydantic `2.14.4`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, Celery `5.7.0`, Redis `7.0.1`, Postgres `16`
+  - Backend: Python 3.12 (`3.11+`), FastAPI `0.165.0`, Pydantic `2.14.4`, Pillow `13.0.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, Celery `5.7.0`, Redis `7.0.1`, Postgres `16`
   - Renderer: Remotion `4.0.548` (React `19.3.1`, TypeScript `5.9.3`), FFmpeg `8.1`
   - Frontend: Next.js `16.4.6`, Tailwind CSS `4.3.5`, TanStack Query `5.108.4`
   - LLM: Anthropic Claude API
@@ -32,6 +33,7 @@ StoryToon/
     DEFERRED_CHECKS.md
   backend/
     app/ (main.py, config.py, health.py, api/, services/, models/, schemas/, workers/)
+    scripts/ (generate_sample_assets.py)
     tests/
     Dockerfile
     pyproject.toml
@@ -53,10 +55,10 @@ StoryToon/
     postcss.config.mjs
     eslint.config.mjs
   assets/
-    characters/
-    backgrounds/
-    sfx/
-    music/
+    characters/<id>/ (manifest.json, poses/, expressions/)
+    backgrounds/ (manifest.json, *.png)
+    sfx/ (manifest.json, *.wav)
+    music/ (manifest.json, *.wav)
   storage/
     audio/
     scenes/
@@ -66,20 +68,24 @@ StoryToon/
 ## Phase Log
 
 ### Phase 1: Foundation (Completed in no-Docker mode)
+- **Built:** Root docs/configs (`AGENTS.md`, `CONTEXT.md`, `README.md`, `.gitignore`, `.env.example`, `.prettierrc.json`, `docker-compose.yml`, `scripts/check.ps1`, `docs/DEFERRED_CHECKS.md`), `backend/` (`Settings`, `ConfigurationError` fail-fast, `/health` reporting `app`/`database`/`redis`), `renderer/` (`EmptyComposition`), and `frontend/` (home page).
+- **Decisions made:** No-Docker mode for Phases 1–3; Postgres from Phase 4 and JWT auth in Phase 9; exact pins with committed lockfiles; `typescript@5.9.3`, `redis==7.0.1`, `eslint@9.39.5`.
+- **Renderer `ws` audit fix:** Added `"overrides": { "ws": "8.23.1" }` in `renderer/package.json` while keeping all `@remotion/*` packages at `4.0.548`, resolving `GHSA-37g9-w4hg-h9qr` (`npm audit` -> 0 vulnerabilities).
+
+### Phase 2: Asset Library (Completed in no-Docker mode)
 - **Built:**
-  - Root `AGENTS.md`, `CONTEXT.md`, `README.md`, `package.json`, `.gitignore`, `.env.example`, `.prettierrc.json`, `.prettierignore`, `docker-compose.yml`, `scripts/check.ps1`, `docs/DEFERRED_CHECKS.md`.
-  - `backend/`: Python 3.12.10 virtualenv (`.venv`), `pyproject.toml`, exact pins (`requirements.txt`, `requirements.lock`), `app/config.py` (`Settings` with required `DATABASE_URL`, `ConfigurationError` fail-fast loader, `SecretStr` redaction), `app/health.py` (non-crashing TCP/PING probes returning `"ok"`, `"unavailable"`, or `"not_configured"`), `app/main.py` (`GET /health` -> `{"app": "ok", "database": ..., "redis": ...}`), and `tests/test_health.py`.
-  - `renderer/`: Remotion `4.0.548` TypeScript (`5.9.3`) project with `EmptyComposition`, ESLint (`9.39.5`) + Prettier (`3.10.1`), and `package-lock.json`.
-  - `frontend/`: Next.js `16.4.6` + Tailwind CSS `4.3.5` + TanStack Query `5.108.4` home page, ESLint (`9.39.5`) + Prettier (`3.10.1`), and `package-lock.json`.
-  - Empty `assets/` and `storage/` directory structures preserved with `.gitkeep`.
+  - `backend/scripts/generate_sample_assets.py` (deterministic Pillow + stdlib `wave` generator) creating 2 sample characters (`ramu`, `sita`) with 6 poses (`256x384` RGBA PNGs, aligned foot anchor row `350`), 5 expressions (`neutral`, `happy`, `angry`, `sad`, `surprised`), and `mouth_open`/`mouth_closed` overlays; 5 sample `1920x1080` backgrounds (`village_road_day`, `shop_interior`, `night_street`, `banyan_tree`, `home_interior_lamp`); 2 SFX (`birds`, `door_knock`); and 3 music loops (`light_village`, `tense`, `sad`).
+  - `backend/app/schemas/assets.py`: Pydantic manifest and public response models (`CharacterManifest`, `VoiceConfig`, `BackgroundManifestItem`, `SfxManifestItem`, `MusicManifestItem`, `CharacterResponse`, `BackgroundResponse`).
+  - `backend/app/services/asset_library.py`: `AssetLibrary` startup loader & validator enforcing slug IDs, duplicate ID/tag rejection, traversal/symlink-escape rejection (`resolve_safe_asset_path`), file existence, RGBA PNG & canvas size matching across poses/expressions/mouths, `<=2px` foot-anchor row alignment, and `>=1920x1080` backgrounds.
+  - `backend/app/api/assets.py`: `GET /characters`, `GET /backgrounds` (returning relative `/media/assets/...` forward-slash URLs only), and `GET /media/assets/{path:path}` (strictly scoped to `assets/`, returning 400 on traversal/`%2e%2e`/symlinks and 404 on missing files).
+  - `backend/app/config.py` & `.env.example`: Added per-provider, per-language narrator voice settings (`NARRATOR_VOICE_{ELEVENLABS,AZURE}_{HI,EN}`) and `Settings.get_narrator_voice()`.
+  - `backend/tests/test_asset_library.py`: Tests covering missing files, duplicate IDs/tags, foot-anchor & overlay size mismatch, relative forward-slash URLs, `/media/assets` serving, `%2e%2e` traversal, and symlink escape rejection.
 - **Decisions made:**
-  - **No-Docker mode (Phases 1–3):** Docker Compose and Dockerfile are written, not executed yet; all Docker checks are recorded in `docs/DEFERRED_CHECKS.md`.
-  - **Postgres from Phase 4:** Projects will persist in Postgres starting in Phase 4 (`analyzer`), with JWT auth added in Phase 9 (`API and jobs`); `assets/` manifests remain the source of truth on disk.
-  - **Dependency pins & TypeScript 5.x:** Exact package versions pinned with committed lockfiles; `typescript@5.9.3` chosen over 7.x; `redis==7.0.1` pinned for `celery==5.7.0` / `kombu` `<7.1` compatibility; `eslint@9.39.5` pinned to eliminate `eslint-config-next` transitive peer-dependency (`eslint-plugin-react`, `eslint-plugin-jsx-a11y`, `eslint-plugin-import`) `ERESOLVE` overrides cleanly.
-  - **Fail-fast config & resilient `/health`:** `DATABASE_URL` is required at startup (`ConfigurationError` if missing); `/health` never crashes when Postgres or Redis are unreachable and reports `"ok"`, `"unavailable"`, or `"not_configured"`.
-  - **Python interpreter:** Default `python` on Windows PATH is `3.10.0`; `py -3.12` (`3.12.10`) is used to create `backend/.venv`.
+  - Narrator voices live in backend config (`Settings`) rather than `assets/characters/`, keeping `assets/characters/` strictly for visible characters.
+  - Added `pillow==13.0.0` to `backend/requirements.txt` and refreshed `backend/requirements.lock` (UTF-8 without BOM via Python `pip freeze`).
+  - Updated `.gitignore` with `!assets/**/*.wav` so sample SFX and music `.wav` files under `assets/` are tracked while generated audio elsewhere remains ignored.
 - **How to run:** See `README.md` or run `npm run check` (`scripts/check.ps1`) from the repo root.
 - **Known issues / deferred checks:**
-  - Docker Desktop is not yet installed locally (`docker` CLI not present). All Docker checks (`docker compose up`, Postgres/Redis containers, containerized `/health` with reachable DB/Redis) are deferred to `docs/DEFERRED_CHECKS.md`.
-  - `eslint@9.39.5` prints a deprecation warning during `npm install`/`npm ci` because ESLint 9 reached EOL; pinned intentionally until `eslint-config-next`'s transitive plugins (`eslint-plugin-react`, `eslint-plugin-jsx-a11y`, `eslint-plugin-import`) support ESLint 10.
-  - `starlette.testclient` logs a deprecation notice (`Using httpx with starlette.testclient is deprecated; install httpx2 instead`) during `pytest`; non-blocking in Phase 1.
+  - Docker Desktop is not yet installed locally (`docker` CLI not present). All Docker checks (`docker compose up`, Postgres/Redis containers, containerized `/health` with reachable DB/Redis) remain deferred in `docs/DEFERRED_CHECKS.md`.
+  - `eslint@9.39.5` prints an EOL deprecation warning during `npm ci`; pinned intentionally until `eslint-config-next`'s transitive plugins support ESLint 10.
+  - `starlette.testclient` logs a deprecation notice (`Using httpx with starlette.testclient is deprecated; install httpx2 instead`) during `pytest`; non-blocking.

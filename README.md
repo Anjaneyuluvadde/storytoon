@@ -49,10 +49,16 @@ python --version
 pip install -r requirements.lock
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Verify `/health` (when Postgres and Redis are stopped locally, they report `"unavailable"` without crashing):
+Verify `/health`, asset endpoints, and media serving:
 ```powershell
 curl.exe -sS http://127.0.0.1:8000/health
 # {"app":"ok","database":"unavailable","redis":"unavailable"}
+curl.exe -sS http://127.0.0.1:8000/characters
+curl.exe -sS http://127.0.0.1:8000/backgrounds
+```
+Regenerate placeholder sample assets if needed:
+```powershell
+.\.venv\Scripts\python.exe scripts\generate_sample_assets.py
 ```
 
 ### 3. Renderer (`renderer/`)

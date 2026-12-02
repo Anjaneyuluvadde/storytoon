@@ -29,3 +29,14 @@ These checks are deferred while working in **no-Docker mode (Phases 1–3)**. Ru
    ```powershell
    docker compose down
    ```
+
+## Phase 2 (`asset_library`)
+
+1. **Containerized asset library endpoints and media serving**
+   ```powershell
+   docker compose up -d --build backend
+   curl.exe -sS http://localhost:8000/characters
+   curl.exe -sS http://localhost:8000/backgrounds
+   curl.exe -sS -I http://localhost:8000/media/assets/characters/ramu/poses/standing.png
+   ```
+   Expected: `backend` container loads `assets/` cleanly at startup; `/characters` and `/backgrounds` return relative `/media/assets/...` URLs; `/media/assets/...` returns `200 OK` with `image/png`.

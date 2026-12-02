@@ -1,0 +1,27 @@
+{
+  "id": "ramu",
+  "display_name": "Ramu",
+  "voice": {
+    "provider": "azure",
+    "voice_id": "hi-IN-MadhurNeural",
+    "language": "hi"
+  },
+  "default_pose": "standing",
+  "poses": {
+    "standing": "poses/standing.png",
+    "pointing": "poses/pointing.png",
+    "walking": "poses/walking.png",
+    "sitting": "poses/sitting.png",
+    "back_view": "poses/back_view.png",
+    "side_view": "poses/side_view.png"
+  },
+  "expressions": {
+    "neutral": "expressions/neutral.png",
+    "happy": "expressions/happy.png",
+    "angry": "expressions/angry.png",
+    "sad": "expressions/sad.png",
+    "surprised": "expressions/surprised.png"
+  },
+  "mouth_open": "expressions/mouth_open.png",
+  "mouth_closed": "expressions/mouth_closed.png"
+}

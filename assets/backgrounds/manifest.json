@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "village_road_day",
+    "description": "Sunny dirt road lined with village huts in daylight.",
+    "time_of_day": "day",
+    "indoor_outdoor": "outdoor",
+    "file": "village_road_day.png"
+  },
+  {
+    "tag": "shop_interior",
+    "description": "Small wooden tea and noodle shop counter indoors.",
+    "time_of_day": "indoor",
+    "indoor_outdoor": "indoor",
+    "file": "shop_interior.png"
+  },
+  {
+    "tag": "night_street",
+    "description": "Quiet street lit by warm lampposts at night.",
+    "time_of_day": "night",
+    "indoor_outdoor": "outdoor",
+    "file": "night_street.png"
+  },
+  {
+    "tag": "banyan_tree",
+    "description": "Large banyan tree gathering spot at evening dusk.",
+    "time_of_day": "evening",
+    "indoor_outdoor": "outdoor",
+    "file": "banyan_tree.png"
+  },
+  {
+    "tag": "home_interior_lamp",
+    "description": "Cozy living room lit by a table lamp indoors.",
+    "time_of_day": "indoor",
+    "indoor_outdoor": "indoor",
+    "file": "home_interior_lamp.png"
+  }
+]

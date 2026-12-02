@@ -1,12 +1,16 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.api.assets import router as assets_router
 from app.config import Settings, get_settings
 from app.health import HealthState, check_health
+from app.services.asset_library import AssetLibrary
 
 
 class HealthResponse(BaseModel):
@@ -25,10 +29,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
 
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        app_instance.state.asset_library = AssetLibrary.load(resolved_settings.assets_dir)
+        yield
+
     application = FastAPI(
         title="StoryToon API",
         version="0.1.0",
         description="Backend API for converting scripts and characters into animated 2D MP4s.",
+        lifespan=lifespan,
     )
 
     cors_origins = resolved_settings.cors_origins_list()
@@ -56,6 +66,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def health() -> HealthResponse:
         """Report app, database, and Redis readiness without crashing when deps are down."""
         return HealthResponse(**check_health(resolved_settings))
+
+    application.include_router(assets_router)
 
     return application
 

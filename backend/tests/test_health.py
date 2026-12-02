@@ -172,3 +172,17 @@ def test_settings_resolve_relative_paths(tmp_path: Path, monkeypatch: pytest.Mon
     )
     assert settings.assets_dir == (tmp_path / "assets").resolve()
     assert settings.storage_dir == (tmp_path / "storage").resolve()
+
+
+def test_narrator_voice_config_per_provider_and_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Narrator voice settings resolve per provider and language from config/env."""
+    monkeypatch.setenv("NARRATOR_VOICE_AZURE_HI", "hi-IN-MadhurNeural")
+    monkeypatch.setenv("NARRATOR_VOICE_ELEVENLABS_EN", "custom-el-en-voice")
+
+    settings = _test_settings()
+    assert settings.get_narrator_voice("azure", "hi") == "hi-IN-MadhurNeural"
+    assert settings.get_narrator_voice("azure", "en") == "en-IN-NeerjaNeural"
+    assert settings.get_narrator_voice("elevenlabs", "hi") == "narrator-elevenlabs-hi"
+    assert settings.get_narrator_voice("elevenlabs", "en") == "custom-el-en-voice"

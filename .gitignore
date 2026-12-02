@@ -32,6 +32,7 @@ storage/output/*
 !storage/output/.gitkeep
 *.mp4
 *.wav
+!assets/**/*.wav
 *.mp3
 
 # OS / IDE
