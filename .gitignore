@@ -34,6 +34,7 @@ storage/output/*
 *.db-journal
 *.db-wal
 *.db-shm
+samples/output_*.json
 *.mp4
 *.wav
 !assets/**/*.wav

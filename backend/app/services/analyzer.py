@@ -239,6 +239,40 @@ def _extract_response_text(response: Any) -> str:
     return "\n".join(texts).strip()
 
 
+def _extract_status_error_detail(
+    exc: anthropic.APIStatusError, api_key_secret: str | None
+) -> str:
+    """Extract redacted, truncated (<=300 chars) error type/message without headers."""
+    error_type: str | None = exc.type if isinstance(exc.type, str) and exc.type.strip() else None
+    error_msg: str | None = (
+        exc.api_message
+        if isinstance(exc.api_message, str) and exc.api_message.strip()
+        else None
+    )
+
+    if isinstance(exc.body, dict):
+        err_obj = exc.body.get("error")
+        if isinstance(err_obj, dict):
+            if error_type is None and isinstance(err_obj.get("type"), str):
+                error_type = err_obj["type"].strip() or None
+            if error_msg is None and isinstance(err_obj.get("message"), str):
+                error_msg = err_obj["message"].strip() or None
+
+    if error_type and error_msg:
+        raw_detail = f"{error_type}: {error_msg}"
+    elif error_type:
+        raw_detail = error_type
+    elif error_msg:
+        raw_detail = error_msg
+    else:
+        raw_detail = ""
+
+    sanitized = redact_secret(raw_detail, api_key_secret).strip()
+    if len(sanitized) > 300:
+        return sanitized[:297] + "..."
+    return sanitized
+
+
 def _call_anthropic(
     *,
     client: Any,
@@ -255,27 +289,39 @@ def _call_anthropic(
             messages=messages,
         )
     except anthropic.AuthenticationError as exc:
-        logger.warning("Anthropic authentication error (model=%s).", model)
+        detail = _extract_status_error_detail(exc, api_key_secret)
+        logger.warning("Anthropic authentication error (model=%s): %s", model, detail)
+        suffix = f" ({detail})" if detail else ""
         raise AnalyzerApiError(
-            "Anthropic API authentication failed. Check ANTHROPIC_API_KEY."
+            f"Anthropic API authentication failed. Check ANTHROPIC_API_KEY.{suffix}"
         ) from exc
     except anthropic.APITimeoutError as exc:
         logger.warning("Anthropic request timed out (model=%s).", model)
         raise AnalyzerApiError("Anthropic API request timed out.") from exc
     except anthropic.RateLimitError as exc:
-        logger.warning("Anthropic rate limit exceeded (model=%s).", model)
-        raise AnalyzerApiError("Anthropic API rate limit exceeded. Please retry later.") from exc
+        detail = _extract_status_error_detail(exc, api_key_secret)
+        logger.warning("Anthropic rate limit exceeded (model=%s): %s", model, detail)
+        suffix = f" ({detail})" if detail else ""
+        raise AnalyzerApiError(
+            f"Anthropic API rate limit exceeded. Please retry later.{suffix}"
+        ) from exc
     except anthropic.APIConnectionError as exc:
         logger.warning("Anthropic connection error (model=%s).", model)
         raise AnalyzerApiError("Unable to reach Anthropic API.") from exc
     except anthropic.APIStatusError as exc:
         status_code = getattr(exc, "status_code", "unknown")
-        logger.warning("Anthropic status error %s (model=%s).", status_code, model)
-        raise AnalyzerApiError(
-            f"Anthropic API returned HTTP {status_code}."
-        ) from exc
+        detail = _extract_status_error_detail(exc, api_key_secret)
+        logger.warning(
+            "Anthropic status error %s (model=%s): %s", status_code, model, detail
+        )
+        msg = (
+            f"Anthropic API returned HTTP {status_code}: {detail}"
+            if detail
+            else f"Anthropic API returned HTTP {status_code}."
+        )
+        raise AnalyzerApiError(msg) from exc
     except anthropic.AnthropicError as exc:
-        safe_detail = redact_secret(str(exc), api_key_secret)
+        safe_detail = redact_secret(str(exc), api_key_secret)[:300]
         logger.warning("Anthropic client error: %s", safe_detail)
         raise AnalyzerApiError(f"Anthropic API error: {safe_detail}") from exc
 

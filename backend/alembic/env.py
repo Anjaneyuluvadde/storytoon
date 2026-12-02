@@ -1,3 +1,4 @@
+import logging
 from logging.config import fileConfig
 from pathlib import Path
 
@@ -8,8 +9,8 @@ from app.models import project as _project_models  # noqa: F401
 
 config = context.config
 
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+if config.config_file_name is not None and not logging.getLogger().handlers:
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

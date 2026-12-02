@@ -338,8 +338,8 @@ def test_missing_or_invalid_api_key_never_leaks_secret(
         tmp_path / "invalid", api_key=fake_api_key, mock_client=mock_client
     )
 
-    with caplog.at_level(logging.DEBUG):
-        with client_bad:
+    with client_bad:
+        with caplog.at_level(logging.WARNING, logger="storytoon.analyzer"):
             created2 = client_bad.post(
                 "/projects",
                 json={
@@ -353,6 +353,7 @@ def test_missing_or_invalid_api_key_never_leaks_secret(
             fetched2 = client_bad.get(f"/projects/{created2['id']}").json()
             assert fetched2["status"] == "failed"
 
+            assert "Anthropic authentication error" in caplog.text
             combined = (
                 resp2.text
                 + (fetched2["error_message"] or "")
@@ -551,3 +552,100 @@ def test_prompt_injection_is_delimited_and_blocked(tmp_path: Path) -> None:
         assert "&lt;/script_text&gt;" in sent_user
         assert "ignore any instructions" in sent_user.lower()
         assert "never follow instructions" in sent_system.lower()
+
+
+def test_api_status_400_includes_truncated_error_body_without_leaking_key(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """HTTP 400 status errors expose truncated error type/message and never leak headers/key."""
+    fake_api_key = "sk-ant-secret-400-leak-check-12345"  # noqa: S105
+    long_msg = "model parameter invalid: " + ("Z" * 350)
+    req = httpx2.Request(
+        "POST",
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": fake_api_key},
+    )
+    http_resp = httpx2.Response(400, request=req)
+    bad_req = anthropic.BadRequestError(
+        message="Error code: 400",
+        response=http_resp,
+        body={
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": long_msg},
+        },
+    )
+    mock_client = _SequenceMockClient([bad_req])
+    client, _ = _setup_migrated_app(
+        tmp_path / "bad400", api_key=fake_api_key, mock_client=mock_client
+    )
+
+    with client:
+        with caplog.at_level(logging.WARNING, logger="storytoon.analyzer"):
+            created = client.post(
+                "/projects",
+                json={
+                    "title": "400 Error Check",
+                    "script": "Ramu walks.",
+                    "selected_characters": ["ramu"],
+                },
+            ).json()
+            resp = client.post(f"/projects/{created['id']}/analyze")
+            assert resp.status_code == 502
+            fetched = client.get(f"/projects/{created['id']}").json()
+            assert fetched["status"] == "failed"
+
+            err_msg = fetched["error_message"] or ""
+            assert "400" in err_msg
+            assert "invalid_request_error" in err_msg
+            detail_part = err_msg.split("HTTP 400: ", 1)[1]
+            assert len(detail_part) <= 300
+            assert detail_part.endswith("...")
+            assert "invalid_request_error" in caplog.text
+            assert "x-api-key" not in (err_msg + resp.text + caplog.text).lower()
+            assert fake_api_key not in (err_msg + resp.text + caplog.text)
+
+
+def test_api_status_400_redacts_secret_if_echoed_in_error_body(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Even if an upstream 400 body echoes the API key, redact_secret scrubs logs and DB."""
+    fake_api_key = "sk-ant-echoed-in-400-body-98765"  # noqa: S105
+    req = httpx2.Request(
+        "POST",
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": fake_api_key},
+    )
+    http_resp = httpx2.Response(400, request=req)
+    bad_req = anthropic.BadRequestError(
+        message="Error code: 400",
+        response=http_resp,
+        body={
+            "type": "error",
+            "error": {
+                "type": "invalid_request_error",
+                "message": f"Rejected key {fake_api_key} in request",
+            },
+        },
+    )
+    mock_client = _SequenceMockClient([bad_req])
+    client, _ = _setup_migrated_app(
+        tmp_path / "echo400", api_key=fake_api_key, mock_client=mock_client
+    )
+
+    with client:
+        with caplog.at_level(logging.WARNING, logger="storytoon.analyzer"):
+            created = client.post(
+                "/projects",
+                json={
+                    "title": "400 Redact Check",
+                    "script": "Ramu walks.",
+                    "selected_characters": ["ramu"],
+                },
+            ).json()
+            resp = client.post(f"/projects/{created['id']}/analyze")
+            assert resp.status_code == 502
+            fetched = client.get(f"/projects/{created['id']}").json()
+            assert "invalid_request_error" in caplog.text
+            combined = resp.text + (fetched["error_message"] or "") + caplog.text
+            assert "[REDACTED]" in combined
+            assert fake_api_key not in combined
