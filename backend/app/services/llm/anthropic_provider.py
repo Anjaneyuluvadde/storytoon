@@ -15,17 +15,21 @@ from app.services.llm.base import (
 logger = logging.getLogger("storytoon.llm.anthropic")
 
 
-def _extract_response_text(response: Any) -> str:
+def _extract_response_text(response: Any) -> tuple[str, bool]:
+    """Return concatenated text blocks and whether any thinking blocks were present."""
     content = getattr(response, "content", None)
     if not isinstance(content, list):
-        return ""
+        return "", False
     texts: list[str] = []
+    has_thinking = False
     for block in content:
         block_type = getattr(block, "type", None)
         block_text = getattr(block, "text", None)
         if block_type == "text" and isinstance(block_text, str):
             texts.append(block_text)
-    return "\n".join(texts).strip()
+        elif block_type in ("thinking", "redacted_thinking"):
+            has_thinking = True
+    return "\n".join(texts).strip(), has_thinking
 
 
 def _extract_status_error_detail(
@@ -161,8 +165,19 @@ class AnthropicProvider:
             )
             raise LLMApiError(f"{self.provider_name} API error: {safe_detail}") from exc
 
-        raw_text = _extract_response_text(response)
+        stop_reason = getattr(response, "stop_reason", None)
+        if stop_reason == "max_tokens":
+            raise LLMOutputError(
+                f"{self.provider_name} output was truncated at max_tokens={max_tokens} "
+                "(stop_reason=max_tokens). Increase LLM_MAX_OUTPUT_TOKENS and retry."
+            )
+
+        raw_text, has_thinking = _extract_response_text(response)
         if not raw_text:
+            if has_thinking:
+                raise LLMOutputError(
+                    f"{self.provider_name} returned thinking output only with no text content."
+                )
             raise LLMOutputError(
                 f"{self.provider_name} returned an empty response with no text content."
             )
@@ -174,4 +189,6 @@ class AnthropicProvider:
             text=raw_text,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            thinking_tokens=0,
+            finish_reason=str(stop_reason) if stop_reason is not None else None,
         )

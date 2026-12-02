@@ -16,6 +16,29 @@ from app.services.llm.base import (
 )
 
 logger = logging.getLogger("storytoon.llm.gemini")
+_ALLOWED_THINKING_LEVELS = {"low", "medium", "high"}
+
+
+def _extract_finish_reason(candidate: Any) -> str | None:
+    if candidate is None:
+        return None
+    raw_reason = getattr(candidate, "finish_reason", None)
+    if raw_reason is None:
+        return None
+    value = getattr(raw_reason, "value", None)
+    if isinstance(value, str):
+        return value
+    return str(raw_reason)
+
+
+def _has_thought_parts(candidate: Any) -> bool:
+    if candidate is None:
+        return False
+    content = getattr(candidate, "content", None)
+    parts = getattr(content, "parts", None)
+    if not isinstance(parts, list):
+        return False
+    return any(bool(getattr(part, "thought", False)) for part in parts)
 
 
 def _extract_gemini_error_detail(
@@ -73,10 +96,19 @@ class GeminiProvider:
             raise LLMConfigError(
                 "GEMINI_API_KEY is missing or empty. Set GEMINI_API_KEY in .env."
             )
+        normalized_thinking: str | None = None
+        if thinking_level is not None:
+            candidate_level = thinking_level.strip().lower()
+            if candidate_level not in _ALLOWED_THINKING_LEVELS:
+                raise LLMConfigError(
+                    f"Unsupported LLM_THINKING_LEVEL '{thinking_level}'. "
+                    "Allowed values: low, medium, high."
+                )
+            normalized_thinking = candidate_level
         self._api_key = cleaned_key
         self._model = model
         self._response_mime_type = response_mime_type
-        self._thinking_level = thinking_level
+        self._thinking_level = normalized_thinking
         self._client = client
 
     def build_config(
@@ -88,7 +120,7 @@ class GeminiProvider:
         """Build GenerateContentConfig for a request."""
         thinking_config = (
             genai_types.ThinkingConfig(
-                thinking_level=genai_types.ThinkingLevel(self._thinking_level)
+                thinking_level=genai_types.ThinkingLevel(self._thinking_level.upper())
             )
             if self._thinking_level is not None
             else None
@@ -169,17 +201,38 @@ class GeminiProvider:
             )
             raise LLMApiError(f"Unable to reach {self.provider_name} API.") from exc
 
-        raw_text = (getattr(response, "text", None) or "").strip()
-        if not raw_text:
+        candidates = getattr(response, "candidates", None)
+        first_candidate = (
+            candidates[0] if isinstance(candidates, list) and candidates else None
+        )
+        finish_reason = _extract_finish_reason(first_candidate)
+        if finish_reason is not None and (
+            finish_reason == "MAX_TOKENS" or finish_reason.endswith(".MAX_TOKENS")
+        ):
             raise LLMOutputError(
-                f"{self.provider_name} returned an empty response with no text content."
+                f"{self.provider_name} output was truncated at max_tokens={max_tokens} "
+                "(finish_reason=MAX_TOKENS). Increase LLM_MAX_OUTPUT_TOKENS and retry."
             )
 
         usage = getattr(response, "usage_metadata", None)
         input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
         output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+        thinking_tokens = int(getattr(usage, "thoughts_token_count", 0) or 0)
+
+        raw_text = (getattr(response, "text", None) or "").strip()
+        if not raw_text:
+            if _has_thought_parts(first_candidate) or thinking_tokens > 0:
+                raise LLMOutputError(
+                    f"{self.provider_name} returned thinking output only with no text content."
+                )
+            raise LLMOutputError(
+                f"{self.provider_name} returned an empty response with no text content."
+            )
+
         return LLMResponse(
             text=raw_text,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            thinking_tokens=thinking_tokens,
+            finish_reason=finish_reason,
         )

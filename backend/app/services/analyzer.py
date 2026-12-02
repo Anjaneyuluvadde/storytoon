@@ -28,7 +28,6 @@ logger = logging.getLogger("storytoon.analyzer")
 PROMPT_PATH = Path(__file__).resolve().parents[1] / "prompts" / "analyze_script.txt"
 CHUNK_WORD_LIMIT = 1500
 MAX_RETRIES_PER_CHUNK = 2
-MAX_OUTPUT_TOKENS = 4096
 
 _SCRIPT_TAG_PATTERN = re.compile(r"</?script_text\s*>", re.IGNORECASE)
 _CODE_FENCE_PATTERN = re.compile(
@@ -43,7 +42,6 @@ __all__ = [
     "AnalyzerError",
     "AnalyzerOutputError",
     "CHUNK_WORD_LIMIT",
-    "MAX_OUTPUT_TOKENS",
     "MAX_RETRIES_PER_CHUNK",
     "PROMPT_PATH",
     "analyze_script",
@@ -245,13 +243,14 @@ def _call_provider(
     provider: LLMProvider,
     system_prompt: str,
     user_prompt: str,
+    max_tokens: int,
     timeout_sec: float,
 ) -> str:
     try:
         response = provider.generate(
             system=system_prompt,
             user=user_prompt,
-            max_tokens=MAX_OUTPUT_TOKENS,
+            max_tokens=max_tokens,
             timeout_sec=timeout_sec,
         )
     except LLMConfigError as exc:
@@ -289,6 +288,7 @@ def _analyze_chunk(
     system_prompt: str,
     user_prompt: str,
     library: AssetLibrary,
+    max_tokens: int,
     timeout_sec: float,
 ) -> tuple[SceneDocument, list[str]]:
     current_user_prompt = user_prompt
@@ -299,6 +299,7 @@ def _analyze_chunk(
             provider=provider,
             system_prompt=system_prompt,
             user_prompt=current_user_prompt,
+            max_tokens=max_tokens,
             timeout_sec=timeout_sec,
         )
         cleaned_json = _strip_json_fences(raw_reply)
@@ -388,6 +389,7 @@ def analyze_script(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             library=library,
+            max_tokens=settings.llm_max_output_tokens,
             timeout_sec=settings.analyzer_timeout_sec,
         )
         all_fixes.extend(chunk_fixes)

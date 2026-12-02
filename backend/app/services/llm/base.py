@@ -31,6 +31,8 @@ class LLMResponse:
     text: str
     input_tokens: int
     output_tokens: int
+    thinking_tokens: int = 0
+    finish_reason: str | None = None
 
 
 class LLMProvider(Protocol):

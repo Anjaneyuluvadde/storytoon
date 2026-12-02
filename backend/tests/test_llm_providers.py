@@ -9,15 +9,20 @@ import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 
 from alembic import command
 from app.config import REPO_ROOT, Settings
 from app.main import create_app
+from app.services import analyzer as analyzer_service
+from app.services.analyzer import AnalyzerOutputError, analyze_script
+from app.services.asset_library import AssetLibrary
 from app.services.llm import (
     AnthropicProvider,
     GeminiProvider,
     LLMApiError,
     LLMConfigError,
+    LLMOutputError,
     create_llm_provider,
 )
 
@@ -100,6 +105,9 @@ def test_factory_selects_configured_provider_and_requires_key(tmp_path: Path) ->
     gemini_provider = create_llm_provider(gemini_settings)
     assert isinstance(gemini_provider, GeminiProvider)
     assert gemini_provider.provider_name == "gemini"
+    cfg = gemini_provider.build_config(system="sys", max_tokens=16000)
+    assert cfg.thinking_config is not None
+    assert cfg.thinking_config.thinking_level == genai_types.ThinkingLevel.LOW
 
     anthropic_settings = Settings(
         app_env="test",
@@ -165,34 +173,51 @@ def test_anthropic_provider_returns_text_and_token_counts() -> None:
 
 
 def test_gemini_provider_returns_text_tokens_and_json_config() -> None:
-    """GeminiProvider sets JSON response_mime_type and returns text and token counts."""
+    """GeminiProvider sets JSON response_mime_type, thinking_level, and token counts."""
     mock_response = SimpleNamespace(
         text='{"title":"Test","scenes":[]}',
-        usage_metadata=SimpleNamespace(prompt_token_count=210, candidates_token_count=75),
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.STOP,
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(text='{"title":"Test","scenes":[]}', thought=False)]
+                ),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=210,
+            candidates_token_count=75,
+            thoughts_token_count=12,
+        ),
     )
     mock_client = _MockGeminiClient(mock_response)
     provider = GeminiProvider(
         api_key="AIzaSyFakeValidMockKey1234567890",
         model="gemini-3.8-flash",
+        thinking_level="low",
         client=mock_client,
     )
 
     result = provider.generate(
         system="sys prompt",
         user="user prompt",
-        max_tokens=4096,
+        max_tokens=16000,
         timeout_sec=60.0,
     )
     assert result.text == '{"title":"Test","scenes":[]}'
     assert result.input_tokens == 210
     assert result.output_tokens == 75
+    assert result.thinking_tokens == 12
+    assert result.finish_reason == "STOP"
 
     sent = mock_client.models.calls[0]
     assert sent["model"] == "gemini-3.8-flash"
     assert sent["contents"] == "user prompt"
     assert sent["config"].system_instruction == "sys prompt"
-    assert sent["config"].max_output_tokens == 4096
+    assert sent["config"].max_output_tokens == 16000
     assert sent["config"].response_mime_type == "application/json"
+    assert sent["config"].thinking_config is not None
+    assert sent["config"].thinking_config.thinking_level == genai_types.ThinkingLevel.LOW
 
 
 def test_anthropic_400_includes_provider_truncated_body_and_never_leaks_headers(
@@ -416,3 +441,166 @@ def test_providers_report_timeouts_with_provider_name() -> None:
     )
     with pytest.raises(LLMApiError, match="gemini.*timed out"):
         gemini_provider.generate(system="s", user="u", max_tokens=20, timeout_sec=5.0)
+
+
+def test_truncation_raises_clear_error_and_never_calls_json_parser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MAX_TOKENS / max_tokens raises naming provider, limit, and LLM_MAX_OUTPUT_TOKENS."""
+    parser_called = False
+
+    def _forbid_parse(_raw: object) -> Any:
+        nonlocal parser_called
+        parser_called = True
+        raise AssertionError("parse_scene_document must not be called on truncated output")
+
+    monkeypatch.setattr(analyzer_service, "parse_scene_document", _forbid_parse)
+    lib = AssetLibrary.load(REPO_ROOT / "assets")
+    settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'trunc.db').as_posix()}",
+        storage_dir=tmp_path,
+        llm_max_output_tokens=16000,
+        _env_file=None,
+    )
+
+    # Case 1: Gemini MAX_TOKENS
+    gemini_truncated = SimpleNamespace(
+        text='{"title": "Truncated',
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.MAX_TOKENS,
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(text='{"title": "Truncated', thought=False)]
+                ),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=100, candidates_token_count=16000, thoughts_token_count=0
+        ),
+    )
+    gemini_provider = GeminiProvider(
+        api_key="AIzaSyFakeTruncTestKey1234567890",
+        model="gemini-3.8-flash",
+        client=_MockGeminiClient(gemini_truncated),
+    )
+    with pytest.raises(LLMOutputError) as g_exc:
+        gemini_provider.generate(system="s", user="u", max_tokens=16000, timeout_sec=30.0)
+    assert "gemini" in str(g_exc.value).lower()
+    assert "16000" in str(g_exc.value)
+    assert "LLM_MAX_OUTPUT_TOKENS" in str(g_exc.value)
+
+    with pytest.raises(AnalyzerOutputError) as g_ana_exc:
+        analyze_script(
+            script="Ramu walks.",
+            selected_characters=["ramu"],
+            language="en",
+            library=lib,
+            settings=settings,
+            provider=gemini_provider,
+        )
+    assert "gemini" in str(g_ana_exc.value).lower()
+    assert "16000" in str(g_ana_exc.value)
+    assert "LLM_MAX_OUTPUT_TOKENS" in str(g_ana_exc.value)
+    assert parser_called is False
+
+    # Case 2: Anthropic max_tokens
+    anthropic_truncated = SimpleNamespace(
+        stop_reason="max_tokens",
+        content=[SimpleNamespace(type="text", text='{"title": "Truncated')],
+        usage=SimpleNamespace(input_tokens=100, output_tokens=16000),
+    )
+    anthropic_provider = AnthropicProvider(
+        api_key="sk-ant-trunc-test-12345",
+        model="claude-sonnet-5-5",
+        client=_MockAnthropicClient(anthropic_truncated),
+    )
+    with pytest.raises(LLMOutputError) as a_exc:
+        anthropic_provider.generate(system="s", user="u", max_tokens=16000, timeout_sec=30.0)
+    assert "anthropic" in str(a_exc.value).lower()
+    assert "16000" in str(a_exc.value)
+    assert "LLM_MAX_OUTPUT_TOKENS" in str(a_exc.value)
+
+    with pytest.raises(AnalyzerOutputError) as a_ana_exc:
+        analyze_script(
+            script="Ramu walks.",
+            selected_characters=["ramu"],
+            language="en",
+            library=lib,
+            settings=settings,
+            provider=anthropic_provider,
+        )
+    assert "anthropic" in str(a_ana_exc.value).lower()
+    assert "16000" in str(a_ana_exc.value)
+    assert "LLM_MAX_OUTPUT_TOKENS" in str(a_ana_exc.value)
+    assert parser_called is False
+
+
+def test_empty_and_thinking_only_responses_raise_clear_errors() -> None:
+    """Empty responses and thinking-only responses without text raise clear LLMOutputError."""
+    # Gemini empty
+    gemini_empty = SimpleNamespace(
+        text=None,
+        candidates=[SimpleNamespace(finish_reason=genai_types.FinishReason.STOP, content=None)],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=10, candidates_token_count=0, thoughts_token_count=0
+        ),
+    )
+    g_empty_provider = GeminiProvider(
+        api_key="AIzaSyFakeEmptyTestKey1234567890",
+        model="gemini-3.8-flash",
+        client=_MockGeminiClient(gemini_empty),
+    )
+    with pytest.raises(LLMOutputError, match="gemini.*empty"):
+        g_empty_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+
+    # Gemini thinking-only (no visible text)
+    gemini_thinking_only = SimpleNamespace(
+        text=None,
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.STOP,
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(text="internal reasoning", thought=True)]
+                ),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=10, candidates_token_count=0, thoughts_token_count=42
+        ),
+    )
+    g_think_provider = GeminiProvider(
+        api_key="AIzaSyFakeThinkTestKey1234567890",
+        model="gemini-3.8-flash",
+        client=_MockGeminiClient(gemini_thinking_only),
+    )
+    with pytest.raises(LLMOutputError, match="gemini.*thinking.*no text"):
+        g_think_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+
+    # Anthropic empty
+    anthropic_empty = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[],
+        usage=SimpleNamespace(input_tokens=10, output_tokens=0),
+    )
+    a_empty_provider = AnthropicProvider(
+        api_key="sk-ant-empty-test-12345",
+        model="claude-sonnet-5-5",
+        client=_MockAnthropicClient(anthropic_empty),
+    )
+    with pytest.raises(LLMOutputError, match="anthropic.*empty"):
+        a_empty_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+
+    # Anthropic thinking-only (no text)
+    anthropic_thinking_only = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[SimpleNamespace(type="thinking", thinking="internal reasoning")],
+        usage=SimpleNamespace(input_tokens=10, output_tokens=15),
+    )
+    a_think_provider = AnthropicProvider(
+        api_key="sk-ant-think-test-12345",
+        model="claude-sonnet-5-5",
+        client=_MockAnthropicClient(anthropic_thinking_only),
+    )
+    with pytest.raises(LLMOutputError, match="anthropic.*thinking.*no text"):
+        a_think_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)

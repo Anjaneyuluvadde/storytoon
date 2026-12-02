@@ -209,6 +209,8 @@ def test_settings_llm_provider_and_model_defaults(
     )
     assert gemini_default.llm_provider == "gemini"
     assert gemini_default.llm_model == "gemini-3.8-flash"
+    assert gemini_default.llm_max_output_tokens == 16000
+    assert gemini_default.llm_thinking_level == "low"
 
     anthropic_default = Settings(
         app_env="test",
@@ -221,6 +223,8 @@ def test_settings_llm_provider_and_model_defaults(
 
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("LLM_MAX_OUTPUT_TOKENS", "24000")
+    monkeypatch.setenv("LLM_THINKING_LEVEL", "high")
     from_env = Settings(
         app_env="test",
         database_url="postgresql+psycopg://u:p@localhost:5432/db",
@@ -228,6 +232,13 @@ def test_settings_llm_provider_and_model_defaults(
     )
     assert from_env.llm_provider == "gemini"
     assert from_env.llm_model == "gemini-4-hydrogen"
+    assert from_env.llm_max_output_tokens == 24000
+    assert from_env.llm_thinking_level == "high"
+
+    for invalid_level in ("minimal", "xhigh", "none", ""):
+        monkeypatch.setenv("LLM_THINKING_LEVEL", invalid_level)
+        with pytest.raises(ConfigurationError, match="LLM_THINKING_LEVEL"):
+            load_settings(env_file=Path("nonexistent.env"))
 
 
 def test_settings_reject_invalid_fps() -> None:

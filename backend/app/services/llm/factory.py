@@ -28,11 +28,14 @@ def create_llm_provider(
                 "GEMINI_API_KEY is missing or empty. "
                 "Set GEMINI_API_KEY in .env before analyzing."
             )
+        resolved_thinking = (
+            thinking_level if thinking_level is not None else settings.llm_thinking_level
+        )
         return GeminiProvider(
             api_key=api_key,
             model=model,
             response_mime_type=response_mime_type,
-            thinking_level=thinking_level,
+            thinking_level=resolved_thinking,
             client=client,
         )
 

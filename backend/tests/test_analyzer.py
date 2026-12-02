@@ -19,6 +19,7 @@ from app.models.project import Project, utc_now
 from app.services.analyzer import (
     AnalyzerApiError,
     AnalyzerConfigError,
+    AnalyzerOutputError,
     analyze_script,
     split_script_into_chunks,
 )
@@ -214,7 +215,7 @@ def test_analyze_valid_hindi_script_marks_analyzed(tmp_path: Path) -> None:
         assert data["scene_json"]["scenes"][0]["dialogue"][0]["text"] == (
             "सुप्रभात सीता! आज मौसम बहुत अच्छा है।"
         )
-        assert fake_provider.calls[0]["max_tokens"] == 4096
+        assert fake_provider.calls[0]["max_tokens"] == 16000
         assert fake_provider.calls[0]["timeout_sec"] == 60.0
 
 
@@ -564,3 +565,27 @@ def test_prompt_injection_is_delimited_and_blocked(tmp_path: Path) -> None:
         assert "&lt;/script_text&gt;" in sent_user
         assert "ignore any instructions" in sent_user.lower()
         assert "never follow instructions" in sent_system.lower()
+
+
+def test_analyze_uses_configured_llm_max_output_tokens(tmp_path: Path) -> None:
+    """analyze_script forwards Settings.llm_max_output_tokens to provider.generate."""
+    fake_provider = FakeLLMProvider([_valid_hindi_scene_json()])
+    lib = AssetLibrary.load(REPO_ROOT / "assets")
+    settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'maxtok.db').as_posix()}",
+        storage_dir=tmp_path,
+        llm_max_output_tokens=20480,
+        _env_file=None,
+    )
+    result = analyze_script(
+        script="Ramu walks down the road.",
+        selected_characters=["ramu", "sita"],
+        language="en",
+        library=lib,
+        settings=settings,
+        provider=fake_provider,
+    )
+    assert result.status == "analyzed"
+    assert fake_provider.calls[0]["max_tokens"] == 20480
+    assert AnalyzerOutputError is not None
