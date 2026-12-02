@@ -1,8 +1,33 @@
 # Deferred Checks (`NOT VERIFIED`)
 
-All Docker checks and real Postgres (Supabase) checks below remain **NOT VERIFIED** while developing locally with `DATABASE_URL=sqlite:///./storage/dev.db` and without Docker, Redis, or Celery (Phases 1–8).
+All checks requiring external accounts, live APIs, Docker, Redis, or Supabase Postgres remain **NOT VERIFIED** under offline-first local development (`DATABASE_URL=sqlite:///./storage/dev.db`, mocked external providers).
 
-## Supabase / Real Postgres Checks (`NOT VERIFIED`)
+## NOT VERIFIED (needs live service)
+
+### Phase 4 (`script_analyzer` — Live LLM Calls)
+
+1. **Live LLM Diagnostic Ping (`backend/scripts/llm_ping.py`)**
+   - **Status:** **NOT VERIFIED (needs live service)** — prior diagnostic calls against `gemini-3.8-flash` and `gemini-3.6-flash` reached Google's API and returned transient HTTP `503 UNAVAILABLE` (server-side high demand).
+   - **Command (Gemini or Anthropic when `LLM_PROVIDER` and key are configured in `.env`):**
+     ```powershell
+     cd backend
+     .\.venv\Scripts\python.exe scripts\llm_ping.py
+     ```
+   - **Expected:** `status=OK`, `response_text='OK'`, `finish_reason='STOP'`, non-zero token counts, no leaked keys.
+
+2. **Live Script Analyzer Evaluation (`backend/scripts/evaluate_analyzer.py`)**
+   - **Status:** **NOT VERIFIED (needs live service)** — tested with `--mock` only.
+   - **Command:**
+     ```powershell
+     cd backend
+     .\.venv\Scripts\python.exe scripts\evaluate_analyzer.py
+     ```
+   - **Expected:** `samples/hindi_noodle_cart.txt` and `samples/english_evening_tea.txt` produce valid `SceneDocument` output (`status=analyzed`, `remaining_errors=0`, `scenes_gt_3_chars=0`).
+
+3. **Anthropic Live Provider Path (`LLM_PROVIDER=anthropic`)**
+   - **Status:** **NOT VERIFIED (needs live service)** — tested with mocked `anthropic` client/errors only.
+
+## Supabase / Real Postgres Checks (`NOT VERIFIED (needs live service)`)
 
 Run before switching production / final verification to Supabase Postgres:
 
@@ -35,7 +60,7 @@ Run before switching production / final verification to Supabase Postgres:
 
 ---
 
-## Docker Checks (`NOT VERIFIED`)
+## Docker Checks (`NOT VERIFIED (needs live service)`)
 
 ### Phase 1 (`foundation`)
 

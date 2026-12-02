@@ -1,3 +1,4 @@
+import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
@@ -915,3 +916,145 @@ def test_400_and_truncation_are_never_retried() -> None:
         t_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
     assert len(t_client.models.calls) == 1
     assert t_sleeps == []
+
+
+def test_analyzer_requests_end_with_user_turn_and_omit_sampling_params(tmp_path: Path) -> None:
+    """Every analyzer request (including retries) ends with a user turn and omits sampling args."""
+    lib = AssetLibrary.load(REPO_ROOT / "assets")
+    def _scene_json(background: str) -> str:
+        return json.dumps(
+            {
+                "title": "Retry Check",
+                "scenes": [
+                    {
+                        "id": 1,
+                        "background": background,
+                        "time_of_day": "day",
+                        "camera": "static",
+                        "music": None,
+                        "sfx": [],
+                        "characters": [
+                            {
+                                "id": "ramu",
+                                "position": "left",
+                                "pose": "standing",
+                                "expression": "happy",
+                            }
+                        ],
+                        "dialogue": [
+                            {"speaker": "ramu", "text": "Hello!", "emotion": "happy"}
+                        ],
+                    }
+                ],
+            }
+        )
+
+    bad_json = _scene_json("unknown_moon_bg")
+    good_json = _scene_json("village_road_day")
+
+    # 1. GeminiProvider (gemini-3.6-flash, thinking_level="low") through analyze_script
+    g_bad_resp = SimpleNamespace(
+        text=bad_json,
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.STOP,
+                content=SimpleNamespace(parts=[SimpleNamespace(text=bad_json, thought=False)]),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=100, candidates_token_count=50, thoughts_token_count=5
+        ),
+    )
+    g_good_resp = SimpleNamespace(
+        text=good_json,
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.STOP,
+                content=SimpleNamespace(parts=[SimpleNamespace(text=good_json, thought=False)]),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=150, candidates_token_count=50, thoughts_token_count=5
+        ),
+    )
+    g_client = _MockGeminiClient([g_bad_resp, g_good_resp])
+    g_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'g_turn.db').as_posix()}",
+        storage_dir=tmp_path,
+        llm_provider="gemini",
+        llm_model="gemini-3.6-flash",
+        llm_thinking_level="low",
+        gemini_api_key="AIzaSyFakeTurnCheckKey1234567890",
+        _env_file=None,
+    )
+    g_provider = GeminiProvider(
+        api_key="AIzaSyFakeTurnCheckKey1234567890",
+        model=g_settings.llm_model,
+        thinking_level=g_settings.llm_thinking_level,
+        client=g_client,
+    )
+    g_result = analyze_script(
+        script="Ramu greets everyone.",
+        selected_characters=["ramu"],
+        language="en",
+        library=lib,
+        settings=g_settings,
+        provider=g_provider,
+    )
+    assert g_result.status == "analyzed"
+    assert len(g_client.models.calls) == 2
+    assert "unknown_moon_bg" in g_client.models.calls[1]["contents"]
+    for call in g_client.models.calls:
+        assert isinstance(call["contents"], str)
+        cfg = call["config"]
+        dumped = cfg.model_dump(exclude_none=True)
+        for forbidden in ("temperature", "top_p", "top_k", "candidate_count", "candidateCount"):
+            assert forbidden not in dumped
+        assert cfg.temperature is None
+        assert cfg.top_p is None
+        assert cfg.top_k is None
+        assert cfg.candidate_count is None
+        assert cfg.thinking_config is not None
+        assert cfg.thinking_config.thinking_level == genai_types.ThinkingLevel.LOW
+
+    # 2. AnthropicProvider through analyze_script
+    a_bad_resp = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[SimpleNamespace(type="text", text=bad_json)],
+        usage=SimpleNamespace(input_tokens=100, output_tokens=50),
+    )
+    a_good_resp = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[SimpleNamespace(type="text", text=good_json)],
+        usage=SimpleNamespace(input_tokens=150, output_tokens=50),
+    )
+    a_client = _MockAnthropicClient([a_bad_resp, a_good_resp])
+    a_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'a_turn.db').as_posix()}",
+        storage_dir=tmp_path,
+        llm_provider="anthropic",
+        anthropic_api_key="sk-ant-turn-check-12345",
+        _env_file=None,
+    )
+    a_provider = AnthropicProvider(
+        api_key="sk-ant-turn-check-12345",
+        model=a_settings.llm_model,
+        client=a_client,
+    )
+    a_result = analyze_script(
+        script="Ramu greets everyone.",
+        selected_characters=["ramu"],
+        language="en",
+        library=lib,
+        settings=a_settings,
+        provider=a_provider,
+    )
+    assert a_result.status == "analyzed"
+    assert len(a_client.messages.calls) == 2
+    assert "unknown_moon_bg" in a_client.messages.calls[1]["messages"][-1]["content"]
+    for call in a_client.messages.calls:
+        assert call["messages"][-1]["role"] == "user"
+        assert all(msg["role"] == "user" for msg in call["messages"])
+        assert set(call.keys()) == {"model", "max_tokens", "system", "messages"}

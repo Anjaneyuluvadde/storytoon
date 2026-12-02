@@ -6,12 +6,12 @@ StoryToon turns a Hindi or English script plus selected characters into an anima
 - **Golden rule:** The LLM never invents visuals. It only chooses from a fixed asset library (`assets/` characters, poses, expressions, backgrounds, SFX, and music).
 - **Security boundary:** **Remotion Studio and renderer processes must never be exposed publicly** (they run strictly as internal/local worker tooling).
 - **Architecture pipeline:**
-  `Script + Selected Characters` -> `Analyzer (Claude API, strict JSON)` -> `Validator (Pydantic + Asset Library)` -> `TTS per Dialogue Line (ElevenLabs / Azure Neural TTS, FFmpeg loudnorm, ffprobe duration)` -> `Timeline Builder (timeline.json in frames)` -> `Remotion Renderer (scene by scene, parallel)` -> `FFmpeg Concat + Music + Watermark` -> `Final MP4`
+  `Script + Selected Characters` -> `Analyzer (LLMProvider: Gemini / Anthropic, strict JSON)` -> `Validator (Pydantic + Asset Library)` -> `TTS per Dialogue Line (ElevenLabs / Azure Neural TTS, FFmpeg loudnorm, ffprobe duration)` -> `Timeline Builder (timeline.json in frames)` -> `Remotion Renderer (scene by scene, parallel)` -> `FFmpeg Concat + Music + Watermark` -> `Final MP4`
 - **Tech stack:**
-  - Backend: Python 3.12 (`3.11+`), FastAPI `0.165.0`, Pydantic `2.14.4`, Pillow `13.0.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, `psycopg[binary]` `3.3.9`, `anthropic` `2.16.0`, Celery `5.7.0` (Phase 9+), Redis `7.0.1` (Phase 9+), SQLite local dev (`storage/dev.db`) -> Supabase Postgres (final)
+  - Backend: Python 3.12 (`3.11+`), FastAPI `0.165.0`, Pydantic `2.14.4`, Pillow `13.0.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, `psycopg[binary]` `3.3.9`, `google-genai` `3.6.1`, `anthropic` `2.16.0`, Celery `5.7.0` (Phase 9+), Redis `7.0.1` (Phase 9+), SQLite local dev (`storage/dev.db`) -> Supabase Postgres (final)
   - Renderer: Remotion `4.0.548` (React `19.3.1`, TypeScript `5.9.3`), FFmpeg `8.1`
   - Frontend: Next.js `16.4.6`, Tailwind CSS `4.3.5`, TanStack Query `5.108.4`
-  - LLM: Anthropic Claude API
+  - LLM: Google Gemini (`google-genai`, default) / Anthropic Claude (`anthropic`) behind `LLMProvider`
   - Storage: local `storage/` in development, optional S3-compatible bucket in production
 
 ## Repository Layout
@@ -127,5 +127,8 @@ StoryToon/
   - `samples/` (`hindi_noodle_cart.txt`, `english_evening_tea.txt`) & `backend/scripts/evaluate_analyzer.py` (`--mock` and live modes).
   - `backend/tests/test_migrations.py` & `backend/tests/test_analyzer.py`: Migration upgrade/downgrade + UTC round-trip tests and mocked analyzer/API/prompt-injection/secret-redaction tests.
 - **Decisions made:**
-  - Plain `def` endpoints keep synchronous DB and Anthropic SDK calls off the FastAPI async event loop.
-  - Real Anthropic API calls were not run yet (pending API key); evaluation and test suites ran against mocked Anthropic clients.
+  - Plain `def` endpoints keep synchronous DB and LLM SDK calls off the FastAPI async event loop.
+  - Added provider-agnostic LLM layer (`backend/app/services/llm/`: `LLMProvider` protocol, `AnthropicProvider`, `GeminiProvider` via `google-genai==3.6.1`, `create_llm_provider`), configured via `LLM_PROVIDER` (`gemini` default, `anthropic` supported), `LLM_MODEL` (`gemini-3.8-flash` default for Gemini, `claude-sonnet-5-5` for Anthropic), `LLM_MAX_OUTPUT_TOKENS` (`16000`), `LLM_THINKING_LEVEL` (`low`), and `LLM_TRANSIENT_MAX_ATTEMPTS` (`3`).
+  - Added bounded transient retry (`429`, `500`, `503`, `504`, timeouts, connection errors) with jittered `~2s`/`~5s` backoff and `Retry-After` (capped at `30s`), strict `MAX_TOKENS`/`max_tokens` truncation errors (never sent to JSON parser), empty/thinking-only errors, and `sk-ant-*`/`AIza*` secret redaction.
+  - Added `backend/scripts/llm_ping.py` (`--mock` and live modes).
+  - **Offline-first mode:** Live LLM calls (`llm_ping.py`, `evaluate_analyzer.py`), Docker, Redis, and Supabase Postgres remain **NOT VERIFIED** and are tracked in `docs/DEFERRED_CHECKS.md`. All automated verification runs against fakes/mocks (`75`+ backend unit tests).

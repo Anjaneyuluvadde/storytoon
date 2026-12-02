@@ -58,8 +58,9 @@ curl.exe -sS http://127.0.0.1:8000/health
 curl.exe -sS http://127.0.0.1:8000/characters
 curl.exe -sS http://127.0.0.1:8000/backgrounds
 ```
-Run the script analyzer evaluation report across `samples/` (use `--mock` without an API key, or omit `--mock` when `ANTHROPIC_API_KEY` is set):
+Run the LLM diagnostic ping or script analyzer evaluation across `samples/` (use `--mock` offline without live API calls, or omit `--mock` when `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` is configured in `.env`):
 ```powershell
+.\.venv\Scripts\python.exe scripts\llm_ping.py --mock
 .\.venv\Scripts\python.exe scripts\evaluate_analyzer.py --mock
 ```
 Regenerate placeholder sample assets if needed:
