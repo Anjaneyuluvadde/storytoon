@@ -1,0 +1,7 @@
+node_modules
+.next
+dist
+out
+.venv
+storage
+package-lock.json

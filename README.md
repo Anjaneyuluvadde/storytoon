@@ -1,0 +1,94 @@
+# StoryToon
+
+Turn a Hindi or English script plus selected characters into an animated 2D cartoon MP4.
+
+## Architecture Pipeline
+
+`Script + Selected Characters` -> `Analyzer (Claude API, strict JSON)` -> `Validator (Pydantic + Asset Library)` -> `TTS per Dialogue Line` -> `Timeline Builder` -> `Remotion Scene Renders` -> `FFmpeg Concat + Music + Watermark` -> `Final MP4`
+
+**Golden rule:** The LLM never invents visuals—it only selects from the fixed asset library (`assets/`).
+
+## Repository Layout
+
+```text
+storytoon/
+  backend/        # FastAPI app, Pydantic schemas, services, workers, tests
+  renderer/       # Remotion (React + TypeScript) scene compositions
+  frontend/       # Next.js + Tailwind UI
+  assets/         # Characters, backgrounds, SFX, music manifests & media
+  storage/        # Generated audio, per-scene clips, final MP4 outputs
+  scripts/        # Monorepo verification script (check.ps1)
+  docs/           # Specification (BUILD_NOTES.md) & deferred checks
+  docker-compose.yml
+  .env.example
+  CONTEXT.md
+```
+
+## Prerequisites
+
+- **Python 3.11+** (verified locally with `py -3.12` / Python `3.12.10`)
+- **Node.js 22+** and **npm 10+**
+- **FFmpeg** on `PATH`
+- **Docker Desktop** (for Postgres, Redis, and containerized backend; deferred until Phase 4)
+
+## Quick Start (Native Development, Phases 1–3)
+
+### 1. Environment Configuration
+`DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty).
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 2. Backend (`backend/`)
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python --version
+pip install -r requirements.lock
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+Verify `/health` (when Postgres and Redis are stopped locally, they report `"unavailable"` without crashing):
+```powershell
+curl.exe -sS http://127.0.0.1:8000/health
+# {"app":"ok","database":"unavailable","redis":"unavailable"}
+```
+
+### 3. Renderer (`renderer/`)
+```powershell
+cd renderer
+npm ci
+npm run typecheck
+npm run lint
+npm run format:check
+npm run build
+```
+
+### 4. Frontend (`frontend/`)
+```powershell
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm run format:check
+npm run build
+npm run dev
+```
+Open `http://localhost:3000`.
+
+### 5. Run All Checks Together
+From the repository root:
+```powershell
+npm run check
+# or directly:
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+```
+
+## Quick Start (Docker Compose — Postgres, Redis, Backend)
+> See [docs/DEFERRED_CHECKS.md](docs/DEFERRED_CHECKS.md) for verification commands once Docker Desktop is installed.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
