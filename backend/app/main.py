@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api.assets import router as assets_router
+from app.api.projects import router as projects_router
 from app.config import Settings, get_settings
 from app.health import HealthState, check_health
 from app.services.asset_library import AssetLibrary
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="Backend API for converting scripts and characters into animated 2D MP4s.",
         lifespan=lifespan,
     )
+    application.state.settings = resolved_settings
 
     cors_origins = resolved_settings.cors_origins_list()
     if cors_origins:
@@ -68,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return HealthResponse(**check_health(resolved_settings))
 
     application.include_router(assets_router)
+    application.include_router(projects_router)
 
     return application
 

@@ -30,7 +30,10 @@ class Settings(BaseSettings):
     video_fps: int = Field(default=30, ge=1, le=120)
 
     anthropic_api_key: SecretStr | None = None
-    anthropic_model: str = "claude-sonnet-4-20250514"
+    anthropic_model: str = "claude-sonnet-5-5"
+    max_script_words: int = Field(default=20000, ge=1, le=200000)
+    analyzer_timeout_sec: float = Field(default=60.0, gt=0.0, le=600.0)
+    analyzing_stale_timeout_sec: int = Field(default=300, ge=1, le=86400)
 
     elevenlabs_api_key: SecretStr | None = None
     azure_speech_key: SecretStr | None = None

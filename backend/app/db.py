@@ -44,7 +44,7 @@ def resolve_database_url(database_url: str, storage_dir: Path | None = None) -> 
         )
 
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    return url.set(database=resolved.as_posix()).render_as_string(hide_password=False)
+    return f"sqlite:///{resolved.as_posix()}"
 
 
 def _configure_sqlite_connection(dbapi_connection: Any, _connection_record: Any) -> None:
@@ -86,15 +86,16 @@ def create_db_engine(
     )
 
 
-@lru_cache(maxsize=4)
-def _cached_engine(resolved_url: str) -> Engine:
-    return create_db_engine(resolved_url)
+@lru_cache(maxsize=8)
+def _cached_engine(resolved_url: str, storage_dir_str: str) -> Engine:
+    return create_db_engine(resolved_url, storage_dir=Path(storage_dir_str))
 
 
 def get_engine(settings: Settings) -> Engine:
     """Return a cached SQLAlchemy Engine for the configured application settings."""
-    resolved_url = resolve_database_url(settings.database_url, storage_dir=settings.storage_dir)
-    return _cached_engine(resolved_url)
+    resolved_storage = settings.storage_dir.resolve()
+    resolved_url = resolve_database_url(settings.database_url, storage_dir=resolved_storage)
+    return _cached_engine(resolved_url, str(resolved_storage))
 
 
 def get_session_factory(settings: Settings) -> sessionmaker[Session]:

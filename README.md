@@ -48,14 +48,19 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python --version
 pip install -r requirements.lock
+.\.venv\Scripts\python.exe -m alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Verify `/health`, asset endpoints, and media serving:
+Verify `/health`, asset endpoints, projects, and media serving:
 ```powershell
 curl.exe -sS http://127.0.0.1:8000/health
 # {"app":"ok","database":"ok","redis":"unavailable"}  (or "not_configured" when REDIS_URL is unset)
 curl.exe -sS http://127.0.0.1:8000/characters
 curl.exe -sS http://127.0.0.1:8000/backgrounds
+```
+Run the script analyzer evaluation report across `samples/` (use `--mock` without an API key, or omit `--mock` when `ANTHROPIC_API_KEY` is set):
+```powershell
+.\.venv\Scripts\python.exe scripts\evaluate_analyzer.py --mock
 ```
 Regenerate placeholder sample assets if needed:
 ```powershell

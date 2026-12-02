@@ -33,13 +33,18 @@ StoryToon/
     DEFERRED_CHECKS.md
     scene.schema.json
   backend/
-    app/ (main.py, config.py, db.py, health.py, api/, services/, models/, schemas/, workers/)
-    scripts/ (generate_sample_assets.py, export_scene_schema.py)
+    app/ (main.py, config.py, db.py, health.py, api/, services/, models/, schemas/, prompts/, workers/)
+    alembic/ (env.py, script.py.mako, versions/)
+    scripts/ (generate_sample_assets.py, export_scene_schema.py, evaluate_analyzer.py)
     tests/
+    alembic.ini
     Dockerfile
     pyproject.toml
     requirements.txt
     requirements.lock
+  samples/
+    hindi_noodle_cart.txt
+    english_evening_tea.txt
   renderer/
     src/ (index.ts, Root.tsx, compositions/, components/, lib/)
     package.json
@@ -112,3 +117,15 @@ StoryToon/
   - Local development uses `sqlite:///./storage/dev.db` through Phase 8, using strictly portable SQLAlchemy column types (`String`, `Text`, `JSON`, `DateTime(timezone=True)`, `Uuid`) and Alembic batch mode so switching to Supabase Postgres is only a `DATABASE_URL` change.
   - Redis and Celery remain optional / not required until Phase 9.
   - Docker and Supabase Postgres checks (`sslmode=require`, `alembic upgrade head`, RLS, `prepare_threshold=None` for transaction pooler) are tracked as `NOT VERIFIED` in `docs/DEFERRED_CHECKS.md`.
+
+### Phase 4: Script Analyzer & Projects Persistence (Completed in SQLite local mode)
+- **Built:**
+  - `backend/app/config.py`, `.env.example`, `.env`: Updated `ANTHROPIC_MODEL` to `claude-sonnet-5-5` (verified against Anthropic docs and `anthropic==2.16.0` `Model` types) and added `MAX_SCRIPT_WORDS` (default `20000`), `ANALYZER_TIMEOUT_SEC` (`60`), and `ANALYZING_STALE_TIMEOUT_SEC` (`300`).
+  - `backend/app/models/project.py`, `backend/alembic.ini`, `backend/alembic/env.py`, `backend/alembic/versions/0001_create_projects_table.py`: Portable `Project` model (`id`, `title`, `script`, `language`, `selected_characters`, `status`, `scene_json`, `timeline_json`, `warnings`, `error_message`, `created_at`, `updated_at`) with `UTCDateTime` normalizing timestamps to UTC and batch-mode Alembic migrations.
+  - `backend/app/prompts/analyze_script.txt` & `backend/app/services/analyzer.py`: Editable prompt template with `<script_text>` untrusted-input delimiters; paragraph-aligned chunking above 1,500 words with running story state; up to 2 retries on parse/library errors; fallback `apply_scene_defaults`; sequential scene renumbering; and strict validation gate (`status="analyzed"` only when `validate_against_library` returns `[]`, `"needs_review"` with `warnings` if errors remain, `"failed"` only on API errors, bad JSON after retries, or unusable output).
+  - `backend/app/schemas/projects.py` & `backend/app/api/projects.py`: Plain `def` endpoints `POST /projects`, `GET /projects/{id}`, and `POST /projects/{id}/analyze` (threadpool, atomic `analyzing` claim returning `409` on active run and allowing re-analysis past stale timeout, redacted API errors).
+  - `samples/` (`hindi_noodle_cart.txt`, `english_evening_tea.txt`) & `backend/scripts/evaluate_analyzer.py` (`--mock` and live modes).
+  - `backend/tests/test_migrations.py` & `backend/tests/test_analyzer.py`: Migration upgrade/downgrade + UTC round-trip tests and mocked analyzer/API/prompt-injection/secret-redaction tests.
+- **Decisions made:**
+  - Plain `def` endpoints keep synchronous DB and Anthropic SDK calls off the FastAPI async event loop.
+  - Real Anthropic API calls were not run yet (pending API key); evaluation and test suites ran against mocked Anthropic clients.
