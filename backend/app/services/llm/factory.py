@@ -36,6 +36,7 @@ def create_llm_provider(
             model=model,
             response_mime_type=response_mime_type,
             thinking_level=resolved_thinking,
+            max_attempts=settings.llm_transient_max_attempts,
             client=client,
         )
 
@@ -53,6 +54,7 @@ def create_llm_provider(
         return AnthropicProvider(
             api_key=api_key,
             model=model,
+            max_attempts=settings.llm_transient_max_attempts,
             client=client,
         )
 

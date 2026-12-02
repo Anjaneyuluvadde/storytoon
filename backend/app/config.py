@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     llm_model: str = DEFAULT_GEMINI_MODEL
     llm_max_output_tokens: int = Field(default=16000, ge=1, le=200000)
     llm_thinking_level: Literal["low", "medium", "high"] = "low"
+    llm_transient_max_attempts: int = Field(default=3, ge=1, le=10)
     gemini_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     max_script_words: int = Field(default=20000, ge=1, le=200000)

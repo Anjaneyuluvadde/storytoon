@@ -1,14 +1,20 @@
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import anthropic
 
 from app.services.llm.base import (
+    DEFAULT_TRANSIENT_MAX_ATTEMPTS,
+    TRANSIENT_HTTP_STATUS_CODES,
     LLMApiError,
     LLMConfigError,
     LLMOutputError,
     LLMResponse,
+    TransientAttemptError,
+    execute_with_transient_retry,
     format_error_detail,
+    parse_retry_after_seconds,
     redact_secret,
 )
 
@@ -67,7 +73,10 @@ class AnthropicProvider:
         *,
         api_key: str,
         model: str,
+        max_attempts: int = DEFAULT_TRANSIENT_MAX_ATTEMPTS,
         client: Any | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+        jitter_fn: Callable[[], float] | None = None,
     ) -> None:
         cleaned_key = api_key.strip()
         if not cleaned_key and client is None:
@@ -76,7 +85,10 @@ class AnthropicProvider:
             )
         self._api_key = cleaned_key
         self._model = model
+        self._max_attempts = max(1, max_attempts)
         self._client = client
+        self._sleep_fn = sleep_fn
+        self._jitter_fn = jitter_fn
 
     def generate(
         self,
@@ -89,81 +101,128 @@ class AnthropicProvider:
         client = (
             self._client
             if self._client is not None
-            else anthropic.Anthropic(api_key=self._api_key, timeout=timeout_sec)
+            else anthropic.Anthropic(
+                api_key=self._api_key,
+                timeout=timeout_sec,
+                max_retries=0,
+            )
         )
-        try:
-            response = client.messages.create(
-                model=self._model,
-                max_tokens=max_tokens,
-                system=system,
-                messages=[{"role": "user", "content": user}],
-            )
-        except anthropic.AuthenticationError as exc:
-            detail = _extract_status_error_detail(exc, self._api_key)
-            logger.warning(
-                "LLM provider=%s authentication error (model=%s): %s",
-                self.provider_name,
-                self._model,
-                detail,
-            )
-            suffix = f" ({detail})" if detail else ""
-            raise LLMApiError(
-                f"{self.provider_name} API authentication failed. "
-                f"Check ANTHROPIC_API_KEY.{suffix}"
-            ) from exc
-        except anthropic.APITimeoutError as exc:
-            logger.warning(
-                "LLM provider=%s request timed out (model=%s).",
-                self.provider_name,
-                self._model,
-            )
-            raise LLMApiError(f"{self.provider_name} API request timed out.") from exc
-        except anthropic.RateLimitError as exc:
-            detail = _extract_status_error_detail(exc, self._api_key)
-            logger.warning(
-                "LLM provider=%s rate limit exceeded (model=%s): %s",
-                self.provider_name,
-                self._model,
-                detail,
-            )
-            suffix = f" ({detail})" if detail else ""
-            raise LLMApiError(
-                f"{self.provider_name} API rate limit exceeded. Please retry later.{suffix}"
-            ) from exc
-        except anthropic.APIConnectionError as exc:
-            logger.warning(
-                "LLM provider=%s connection error (model=%s).",
-                self.provider_name,
-                self._model,
-            )
-            raise LLMApiError(f"Unable to reach {self.provider_name} API.") from exc
-        except anthropic.APIStatusError as exc:
-            status_code = getattr(exc, "status_code", "unknown")
-            detail = _extract_status_error_detail(exc, self._api_key)
-            logger.warning(
-                "LLM provider=%s status error %s (model=%s): %s",
-                self.provider_name,
-                status_code,
-                self._model,
-                detail,
-            )
-            msg = (
-                f"{self.provider_name} API returned HTTP {status_code}: {detail}"
-                if detail
-                else f"{self.provider_name} API returned HTTP {status_code}."
-            )
-            raise LLMApiError(msg) from exc
-        except anthropic.AnthropicError as exc:
-            safe_detail = redact_secret(str(exc), self._api_key).strip()
-            if len(safe_detail) > 300:
-                safe_detail = safe_detail[:297] + "..."
-            logger.warning(
-                "LLM provider=%s client error (model=%s): %s",
-                self.provider_name,
-                self._model,
-                safe_detail,
-            )
-            raise LLMApiError(f"{self.provider_name} API error: {safe_detail}") from exc
+
+        def _invoke_once() -> Any:
+            try:
+                return client.messages.create(
+                    model=self._model,
+                    max_tokens=max_tokens,
+                    system=system,
+                    messages=[{"role": "user", "content": user}],
+                )
+            except anthropic.AuthenticationError as exc:
+                detail = _extract_status_error_detail(exc, self._api_key)
+                logger.warning(
+                    "LLM provider=%s authentication error (model=%s): %s",
+                    self.provider_name,
+                    self._model,
+                    detail,
+                )
+                suffix = f" ({detail})" if detail else ""
+                raise LLMApiError(
+                    f"{self.provider_name} API authentication failed. "
+                    f"Check ANTHROPIC_API_KEY.{suffix}"
+                ) from exc
+            except anthropic.APITimeoutError as exc:
+                raise TransientAttemptError(
+                    status_label="timeout",
+                    retry_after_sec=None,
+                    api_error=LLMApiError(f"{self.provider_name} API request timed out."),
+                    log_warning_fn=lambda: logger.warning(
+                        "LLM provider=%s request timed out (model=%s).",
+                        self.provider_name,
+                        self._model,
+                    ),
+                ) from exc
+            except anthropic.RateLimitError as exc:
+                detail = _extract_status_error_detail(exc, self._api_key)
+                suffix = f" ({detail})" if detail else ""
+                retry_after = parse_retry_after_seconds(
+                    getattr(getattr(exc, "response", None), "headers", None)
+                )
+                raise TransientAttemptError(
+                    status_label=str(getattr(exc, "status_code", 429)),
+                    retry_after_sec=retry_after,
+                    api_error=LLMApiError(
+                        f"{self.provider_name} API rate limit exceeded. "
+                        f"Please retry later.{suffix}"
+                    ),
+                    log_warning_fn=lambda: logger.warning(
+                        "LLM provider=%s rate limit exceeded (model=%s): %s",
+                        self.provider_name,
+                        self._model,
+                        detail,
+                    ),
+                ) from exc
+            except anthropic.APIConnectionError as exc:
+                raise TransientAttemptError(
+                    status_label="connection_error",
+                    retry_after_sec=None,
+                    api_error=LLMApiError(f"Unable to reach {self.provider_name} API."),
+                    log_warning_fn=lambda: logger.warning(
+                        "LLM provider=%s connection error (model=%s).",
+                        self.provider_name,
+                        self._model,
+                    ),
+                ) from exc
+            except anthropic.APIStatusError as exc:
+                status_code = getattr(exc, "status_code", "unknown")
+                detail = _extract_status_error_detail(exc, self._api_key)
+                msg = (
+                    f"{self.provider_name} API returned HTTP {status_code}: {detail}"
+                    if detail
+                    else f"{self.provider_name} API returned HTTP {status_code}."
+                )
+                if isinstance(status_code, int) and status_code in TRANSIENT_HTTP_STATUS_CODES:
+                    retry_after = parse_retry_after_seconds(
+                        getattr(getattr(exc, "response", None), "headers", None)
+                    )
+                    raise TransientAttemptError(
+                        status_label=str(status_code),
+                        retry_after_sec=retry_after,
+                        api_error=LLMApiError(msg),
+                        log_warning_fn=lambda: logger.warning(
+                            "LLM provider=%s status error %s (model=%s): %s",
+                            self.provider_name,
+                            status_code,
+                            self._model,
+                            detail,
+                        ),
+                    ) from exc
+                logger.warning(
+                    "LLM provider=%s status error %s (model=%s): %s",
+                    self.provider_name,
+                    status_code,
+                    self._model,
+                    detail,
+                )
+                raise LLMApiError(msg) from exc
+            except anthropic.AnthropicError as exc:
+                safe_detail = redact_secret(str(exc), self._api_key).strip()
+                if len(safe_detail) > 300:
+                    safe_detail = safe_detail[:297] + "..."
+                logger.warning(
+                    "LLM provider=%s client error (model=%s): %s",
+                    self.provider_name,
+                    self._model,
+                    safe_detail,
+                )
+                raise LLMApiError(f"{self.provider_name} API error: {safe_detail}") from exc
+
+        response, attempts = execute_with_transient_retry(
+            provider_name=self.provider_name,
+            max_attempts=self._max_attempts,
+            attempt_fn=_invoke_once,
+            sleep_fn=self._sleep_fn,
+            jitter_fn=self._jitter_fn,
+            logger=logger,
+        )
 
         stop_reason = getattr(response, "stop_reason", None)
         if stop_reason == "max_tokens":
@@ -191,4 +250,5 @@ class AnthropicProvider:
             output_tokens=output_tokens,
             thinking_tokens=0,
             finish_reason=str(stop_reason) if stop_reason is not None else None,
+            attempts=attempts,
         )

@@ -28,37 +28,39 @@ from app.services.llm import (
 
 
 class _MockAnthropicMessages:
-    def __init__(self, outcome: Any) -> None:
-        self._outcome = outcome
+    def __init__(self, outcomes: Any) -> None:
+        self._outcomes = list(outcomes) if isinstance(outcomes, list) else [outcomes]
         self.calls: list[dict[str, Any]] = []
 
     def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
-        if isinstance(self._outcome, Exception):
-            raise self._outcome
-        return self._outcome
+        item = self._outcomes.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
 
 class _MockAnthropicClient:
-    def __init__(self, outcome: Any) -> None:
-        self.messages = _MockAnthropicMessages(outcome)
+    def __init__(self, outcomes: Any) -> None:
+        self.messages = _MockAnthropicMessages(outcomes)
 
 
 class _MockGeminiModels:
-    def __init__(self, outcome: Any) -> None:
-        self._outcome = outcome
+    def __init__(self, outcomes: Any) -> None:
+        self._outcomes = list(outcomes) if isinstance(outcomes, list) else [outcomes]
         self.calls: list[dict[str, Any]] = []
 
     def generate_content(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
-        if isinstance(self._outcome, Exception):
-            raise self._outcome
-        return self._outcome
+        item = self._outcomes.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
 
 class _MockGeminiClient:
-    def __init__(self, outcome: Any) -> None:
-        self.models = _MockGeminiModels(outcome)
+    def __init__(self, outcomes: Any) -> None:
+        self.models = _MockGeminiModels(outcomes)
 
 
 def _migrated_client_with_provider(
@@ -425,22 +427,42 @@ def test_gemini_400_redacts_echoed_key_end_to_end(
 
 def test_providers_report_timeouts_with_provider_name() -> None:
     """Timeouts include the provider name for both AnthropicProvider and GeminiProvider."""
+    sleeps: list[float] = []
     req_a = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
     anthropic_provider = AnthropicProvider(
         api_key="sk-ant-timeout-test",
         model="claude-sonnet-5-5",
-        client=_MockAnthropicClient(anthropic.APITimeoutError(request=req_a)),
+        max_attempts=2,
+        client=_MockAnthropicClient(
+            [
+                anthropic.APITimeoutError(request=req_a),
+                anthropic.APITimeoutError(request=req_a),
+            ]
+        ),
+        sleep_fn=sleeps.append,
+        jitter_fn=lambda: 0.1,
     )
     with pytest.raises(LLMApiError, match="anthropic.*timed out"):
         anthropic_provider.generate(system="s", user="u", max_tokens=20, timeout_sec=5.0)
+    assert len(sleeps) == 1
 
+    gemini_sleeps: list[float] = []
     gemini_provider = GeminiProvider(
         api_key="AIzaSyFakeTimeoutTestKey1234567890",
         model="gemini-3.8-flash",
-        client=_MockGeminiClient(httpx2.ReadTimeout("timed out")),
+        max_attempts=2,
+        client=_MockGeminiClient(
+            [
+                httpx2.ReadTimeout("timed out"),
+                httpx2.ReadTimeout("timed out"),
+            ]
+        ),
+        sleep_fn=gemini_sleeps.append,
+        jitter_fn=lambda: 0.1,
     )
     with pytest.raises(LLMApiError, match="gemini.*timed out"):
         gemini_provider.generate(system="s", user="u", max_tokens=20, timeout_sec=5.0)
+    assert len(gemini_sleeps) == 1
 
 
 def test_truncation_raises_clear_error_and_never_calls_json_parser(
@@ -482,7 +504,7 @@ def test_truncation_raises_clear_error_and_never_calls_json_parser(
     gemini_provider = GeminiProvider(
         api_key="AIzaSyFakeTruncTestKey1234567890",
         model="gemini-3.8-flash",
-        client=_MockGeminiClient(gemini_truncated),
+        client=_MockGeminiClient([gemini_truncated, gemini_truncated]),
     )
     with pytest.raises(LLMOutputError) as g_exc:
         gemini_provider.generate(system="s", user="u", max_tokens=16000, timeout_sec=30.0)
@@ -513,7 +535,7 @@ def test_truncation_raises_clear_error_and_never_calls_json_parser(
     anthropic_provider = AnthropicProvider(
         api_key="sk-ant-trunc-test-12345",
         model="claude-sonnet-5-5",
-        client=_MockAnthropicClient(anthropic_truncated),
+        client=_MockAnthropicClient([anthropic_truncated, anthropic_truncated]),
     )
     with pytest.raises(LLMOutputError) as a_exc:
         anthropic_provider.generate(system="s", user="u", max_tokens=16000, timeout_sec=30.0)
@@ -604,3 +626,292 @@ def test_empty_and_thinking_only_responses_raise_clear_errors() -> None:
     )
     with pytest.raises(LLMOutputError, match="anthropic.*thinking.*no text"):
         a_think_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+
+
+def _gemini_error(
+    status_code: int,
+    *,
+    api_key: str,
+    status_name: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+) -> genai_errors.APIError:
+    req = httpx2.Request(
+        "POST",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        headers={"x-goog-api-key": api_key},
+    )
+    resp = httpx2.Response(status_code, request=req, headers=headers or {})
+    body = {"error": {"code": status_code, "message": message, "status": status_name}}
+    if 400 <= status_code < 500:
+        return genai_errors.ClientError(status_code, body, resp)
+    return genai_errors.ServerError(status_code, body, resp)
+
+
+def _anthropic_status_error(
+    status_code: int,
+    *,
+    api_key: str,
+    err_type: str,
+    message: str,
+    headers: dict[str, str] | None = None,
+) -> anthropic.APIStatusError:
+    req = httpx2.Request(
+        "POST",
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": api_key},
+    )
+    resp = httpx2.Response(status_code, request=req, headers=headers or {})
+    body = {"type": "error", "error": {"type": err_type, "message": message}}
+    if status_code == 429:
+        return anthropic.RateLimitError(
+            message=f"Error code: {status_code}", response=resp, body=body
+        )
+    if status_code == 400:
+        return anthropic.BadRequestError(
+            message=f"Error code: {status_code}", response=resp, body=body
+        )
+    return anthropic.APIStatusError(
+        message=f"Error code: {status_code}", response=resp, body=body
+    )
+
+
+def test_transient_503_retries_then_succeeds_without_leaking_keys(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """503 then success retries with ~2s sleep, returns attempts=2, and logs no key."""
+    gemini_key = "AIzaSyFakeTransient503SecretKey12345"  # noqa: S105
+    sleeps: list[float] = []
+    err_503 = _gemini_error(
+        503,
+        api_key=gemini_key,
+        status_name="UNAVAILABLE",
+        message=f"High demand for key {gemini_key}",
+    )
+    ok_resp = SimpleNamespace(
+        text="OK",
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.STOP,
+                content=SimpleNamespace(parts=[SimpleNamespace(text="OK", thought=False)]),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=7, candidates_token_count=1, thoughts_token_count=2
+        ),
+    )
+    mock_client = _MockGeminiClient([err_503, ok_resp])
+    provider = GeminiProvider(
+        api_key=gemini_key,
+        model="gemini-3.8-flash",
+        response_mime_type=None,
+        thinking_level="low",
+        max_attempts=3,
+        client=mock_client,
+        sleep_fn=sleeps.append,
+        jitter_fn=lambda: 0.25,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="storytoon.llm.gemini"):
+        res = provider.generate(
+            system="",
+            user="Reply with the single word OK",
+            max_tokens=256,
+            timeout_sec=30.0,
+        )
+
+    assert res.text == "OK"
+    assert res.attempts == 2
+    assert len(mock_client.models.calls) == 2
+    assert sleeps == [2.25]
+    assert "provider=gemini" in caplog.text
+    assert "status=503" in caplog.text
+    assert "2.25s" in caplog.text
+    assert gemini_key not in caplog.text
+    assert "x-goog-api-key" not in caplog.text.lower()
+
+
+def test_429_respects_retry_after_and_caps_at_30s(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """429 uses Retry-After header when present and caps wait at 30 seconds."""
+    gemini_key = "AIzaSyFakeRateLimitKey1234567890"  # noqa: S105
+    g_sleeps: list[float] = []
+    g_429_short = _gemini_error(
+        429,
+        api_key=gemini_key,
+        status_name="RESOURCE_EXHAUSTED",
+        message="Slow down",
+        headers={"Retry-After": "7"},
+    )
+    g_429_long = _gemini_error(
+        429,
+        api_key=gemini_key,
+        status_name="RESOURCE_EXHAUSTED",
+        message="Still busy",
+        headers={"Retry-After": "120"},
+    )
+    g_ok = SimpleNamespace(
+        text="OK",
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.STOP,
+                content=SimpleNamespace(parts=[SimpleNamespace(text="OK", thought=False)]),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=5, candidates_token_count=1, thoughts_token_count=0
+        ),
+    )
+    g_provider = GeminiProvider(
+        api_key=gemini_key,
+        model="gemini-3.8-flash",
+        response_mime_type=None,
+        max_attempts=3,
+        client=_MockGeminiClient([g_429_short, g_429_long, g_ok]),
+        sleep_fn=g_sleeps.append,
+    )
+    with caplog.at_level(logging.WARNING, logger="storytoon.llm.gemini"):
+        res = g_provider.generate(system="", user="OK", max_tokens=256, timeout_sec=30.0)
+    assert res.attempts == 3
+    assert g_sleeps == [7.0, 30.0]
+    assert "status=429" in caplog.text
+    assert "7.00s" in caplog.text
+    assert "30.00s" in caplog.text
+    assert gemini_key not in caplog.text
+
+    a_sleeps: list[float] = []
+    a_key = "sk-ant-retry-after-test-12345"  # noqa: S105
+    a_429 = _anthropic_status_error(
+        429,
+        api_key=a_key,
+        err_type="rate_limit_error",
+        message="Rate limit",
+        headers={"Retry-After": "45"},
+    )
+    a_ok = SimpleNamespace(
+        stop_reason="end_turn",
+        content=[SimpleNamespace(type="text", text="OK")],
+        usage=SimpleNamespace(input_tokens=5, output_tokens=1),
+    )
+    a_provider = AnthropicProvider(
+        api_key=a_key,
+        model="claude-sonnet-5-5",
+        max_attempts=3,
+        client=_MockAnthropicClient([a_429, a_ok]),
+        sleep_fn=a_sleeps.append,
+    )
+    a_res = a_provider.generate(system="", user="OK", max_tokens=256, timeout_sec=30.0)
+    assert a_res.attempts == 2
+    assert a_sleeps == [30.0]
+
+
+def test_persistent_503_stops_after_3_attempts_and_raises_redacted_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Persistent 503 retries twice (~2s, ~5s), stops at 3 attempts, and raises redacted error."""
+    gemini_key = "AIzaSyFakePersistent503Key123456789"  # noqa: S105
+    sleeps: list[float] = []
+    errors = [
+        _gemini_error(
+            503,
+            api_key=gemini_key,
+            status_name="UNAVAILABLE",
+            message=f"Overloaded for {gemini_key}",
+        )
+        for _ in range(3)
+    ]
+    mock_client = _MockGeminiClient(errors)
+    provider = GeminiProvider(
+        api_key=gemini_key,
+        model="gemini-3.8-flash",
+        max_attempts=3,
+        client=mock_client,
+        sleep_fn=sleeps.append,
+        jitter_fn=lambda: 0.25,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="storytoon.llm.gemini"):
+        with pytest.raises(LLMApiError) as exc_info:
+            provider.generate(system="s", user="u", max_tokens=256, timeout_sec=30.0)
+
+    assert len(mock_client.models.calls) == 3
+    assert sleeps == [2.25, 5.25]
+    err_msg = str(exc_info.value)
+    assert "gemini" in err_msg.lower()
+    assert "503" in err_msg
+    assert "UNAVAILABLE" in err_msg
+    assert "[REDACTED]" in err_msg
+    assert gemini_key not in err_msg
+    assert gemini_key not in caplog.text
+
+
+def test_400_and_truncation_are_never_retried() -> None:
+    """HTTP 400 and MAX_TOKENS truncation fail on attempt 1 with zero sleeps."""
+    g_sleeps: list[float] = []
+    g_400 = _gemini_error(
+        400,
+        api_key="AIzaSyFake400NoRetryKey12345678",
+        status_name="INVALID_ARGUMENT",
+        message="Bad param",
+    )
+    g_client = _MockGeminiClient([g_400])
+    g_provider = GeminiProvider(
+        api_key="AIzaSyFake400NoRetryKey12345678",
+        model="gemini-3.8-flash",
+        max_attempts=3,
+        client=g_client,
+        sleep_fn=g_sleeps.append,
+    )
+    with pytest.raises(LLMApiError, match="400"):
+        g_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+    assert len(g_client.models.calls) == 1
+    assert g_sleeps == []
+
+    a_sleeps: list[float] = []
+    a_400 = _anthropic_status_error(
+        400,
+        api_key="sk-ant-400-no-retry-12345",
+        err_type="invalid_request_error",
+        message="Bad param",
+    )
+    a_client = _MockAnthropicClient([a_400])
+    a_provider = AnthropicProvider(
+        api_key="sk-ant-400-no-retry-12345",
+        model="claude-sonnet-5-5",
+        max_attempts=3,
+        client=a_client,
+        sleep_fn=a_sleeps.append,
+    )
+    with pytest.raises(LLMApiError, match="400"):
+        a_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+    assert len(a_client.messages.calls) == 1
+    assert a_sleeps == []
+
+    t_sleeps: list[float] = []
+    t_resp = SimpleNamespace(
+        text='{"cut": true',
+        candidates=[
+            SimpleNamespace(
+                finish_reason=genai_types.FinishReason.MAX_TOKENS,
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(text='{"cut": true', thought=False)]
+                ),
+            )
+        ],
+        usage_metadata=SimpleNamespace(
+            prompt_token_count=10, candidates_token_count=256, thoughts_token_count=0
+        ),
+    )
+    t_client = _MockGeminiClient([t_resp])
+    t_provider = GeminiProvider(
+        api_key="AIzaSyFakeTruncNoRetry123456789",
+        model="gemini-3.8-flash",
+        max_attempts=3,
+        client=t_client,
+        sleep_fn=t_sleeps.append,
+    )
+    with pytest.raises(LLMOutputError, match="LLM_MAX_OUTPUT_TOKENS"):
+        t_provider.generate(system="s", user="u", max_tokens=256, timeout_sec=10.0)
+    assert len(t_client.models.calls) == 1
+    assert t_sleeps == []

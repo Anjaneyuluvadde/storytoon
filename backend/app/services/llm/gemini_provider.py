@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -7,11 +8,16 @@ from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 
 from app.services.llm.base import (
+    DEFAULT_TRANSIENT_MAX_ATTEMPTS,
+    TRANSIENT_HTTP_STATUS_CODES,
     LLMApiError,
     LLMConfigError,
     LLMOutputError,
     LLMResponse,
+    TransientAttemptError,
+    execute_with_transient_retry,
     format_error_detail,
+    parse_retry_after_seconds,
     redact_secret,
 )
 
@@ -89,7 +95,10 @@ class GeminiProvider:
         model: str,
         response_mime_type: str | None = "application/json",
         thinking_level: str | None = None,
+        max_attempts: int = DEFAULT_TRANSIENT_MAX_ATTEMPTS,
         client: Any | None = None,
+        sleep_fn: Callable[[float], None] | None = None,
+        jitter_fn: Callable[[], float] | None = None,
     ) -> None:
         cleaned_key = api_key.strip()
         if not cleaned_key and client is None:
@@ -109,7 +118,10 @@ class GeminiProvider:
         self._model = model
         self._response_mime_type = response_mime_type
         self._thinking_level = normalized_thinking
+        self._max_attempts = max(1, max_attempts)
         self._client = client
+        self._sleep_fn = sleep_fn
+        self._jitter_fn = jitter_fn
 
     def build_config(
         self,
@@ -151,55 +163,106 @@ class GeminiProvider:
         )
         config = self.build_config(system=system, max_tokens=max_tokens)
 
-        try:
-            response = client.models.generate_content(
-                model=self._model,
-                contents=user,
-                config=config,
-            )
-        except genai_errors.APIError as exc:
-            raw_code = getattr(exc, "code", None)
-            status_code = raw_code if raw_code is not None else "unknown"
-            error_type, detail = _extract_gemini_error_detail(exc, self._api_key)
-            logger.warning(
-                "LLM provider=%s status error %s (model=%s): %s",
-                self.provider_name,
-                status_code,
-                self._model,
-                detail,
-            )
-            upper_type = (error_type or "").upper()
-            suffix = f": {detail}" if detail else "."
-            if raw_code in (401, 403) or upper_type in (
-                "UNAUTHENTICATED",
-                "PERMISSION_DENIED",
-            ):
-                raise LLMApiError(
-                    f"{self.provider_name} API authentication failed (HTTP {status_code}){suffix}"
+        def _invoke_once() -> Any:
+            try:
+                return client.models.generate_content(
+                    model=self._model,
+                    contents=user,
+                    config=config,
+                )
+            except genai_errors.APIError as exc:
+                raw_code = getattr(exc, "code", None)
+                status_code = raw_code if raw_code is not None else "unknown"
+                error_type, detail = _extract_gemini_error_detail(exc, self._api_key)
+                upper_type = (error_type or "").upper()
+                suffix = f": {detail}" if detail else "."
+
+                def _log_status_warning() -> None:
+                    logger.warning(
+                        "LLM provider=%s status error %s (model=%s): %s",
+                        self.provider_name,
+                        status_code,
+                        self._model,
+                        detail,
+                    )
+
+                if raw_code in (401, 403) or upper_type in (
+                    "UNAUTHENTICATED",
+                    "PERMISSION_DENIED",
+                ):
+                    _log_status_warning()
+                    raise LLMApiError(
+                        f"{self.provider_name} API authentication failed "
+                        f"(HTTP {status_code}){suffix}"
+                    ) from exc
+
+                if raw_code == 429 or upper_type == "RESOURCE_EXHAUSTED":
+                    api_err = LLMApiError(
+                        f"{self.provider_name} API rate limit exceeded "
+                        f"(HTTP {status_code}){suffix}"
+                    )
+                    if isinstance(raw_code, int) and raw_code in TRANSIENT_HTTP_STATUS_CODES:
+                        retry_after = parse_retry_after_seconds(
+                            getattr(getattr(exc, "response", None), "headers", None)
+                        )
+                        raise TransientAttemptError(
+                            status_label=str(raw_code),
+                            retry_after_sec=retry_after,
+                            api_error=api_err,
+                            log_warning_fn=_log_status_warning,
+                        ) from exc
+                    _log_status_warning()
+                    raise api_err from exc
+
+                api_err = LLMApiError(
+                    f"{self.provider_name} API returned HTTP {status_code}{suffix}"
+                )
+                if isinstance(raw_code, int) and raw_code in TRANSIENT_HTTP_STATUS_CODES:
+                    retry_after = parse_retry_after_seconds(
+                        getattr(getattr(exc, "response", None), "headers", None)
+                    )
+                    raise TransientAttemptError(
+                        status_label=str(raw_code),
+                        retry_after_sec=retry_after,
+                        api_error=api_err,
+                        log_warning_fn=_log_status_warning,
+                    ) from exc
+
+                _log_status_warning()
+                raise api_err from exc
+            except (httpx2.TimeoutException, TimeoutError) as exc:
+                raise TransientAttemptError(
+                    status_label="timeout",
+                    retry_after_sec=None,
+                    api_error=LLMApiError(f"{self.provider_name} API request timed out."),
+                    log_warning_fn=lambda: logger.warning(
+                        "LLM provider=%s request timed out (model=%s).",
+                        self.provider_name,
+                        self._model,
+                    ),
                 ) from exc
-            if raw_code == 429 or upper_type == "RESOURCE_EXHAUSTED":
-                raise LLMApiError(
-                    f"{self.provider_name} API rate limit exceeded (HTTP {status_code}){suffix}"
+            except (httpx2.HTTPError, OSError) as exc:
+                safe_detail = redact_secret(str(exc), self._api_key).strip()[:300]
+                raise TransientAttemptError(
+                    status_label="connection_error",
+                    retry_after_sec=None,
+                    api_error=LLMApiError(f"Unable to reach {self.provider_name} API."),
+                    log_warning_fn=lambda: logger.warning(
+                        "LLM provider=%s connection error (model=%s): %s",
+                        self.provider_name,
+                        self._model,
+                        safe_detail,
+                    ),
                 ) from exc
-            raise LLMApiError(
-                f"{self.provider_name} API returned HTTP {status_code}{suffix}"
-            ) from exc
-        except (httpx2.TimeoutException, TimeoutError) as exc:
-            logger.warning(
-                "LLM provider=%s request timed out (model=%s).",
-                self.provider_name,
-                self._model,
-            )
-            raise LLMApiError(f"{self.provider_name} API request timed out.") from exc
-        except (httpx2.HTTPError, OSError) as exc:
-            safe_detail = redact_secret(str(exc), self._api_key).strip()[:300]
-            logger.warning(
-                "LLM provider=%s connection error (model=%s): %s",
-                self.provider_name,
-                self._model,
-                safe_detail,
-            )
-            raise LLMApiError(f"Unable to reach {self.provider_name} API.") from exc
+
+        response, attempts = execute_with_transient_retry(
+            provider_name=self.provider_name,
+            max_attempts=self._max_attempts,
+            attempt_fn=_invoke_once,
+            sleep_fn=self._sleep_fn,
+            jitter_fn=self._jitter_fn,
+            logger=logger,
+        )
 
         candidates = getattr(response, "candidates", None)
         first_candidate = (
@@ -235,4 +298,5 @@ class GeminiProvider:
             output_tokens=output_tokens,
             thinking_tokens=thinking_tokens,
             finish_reason=finish_reason,
+            attempts=attempts,
         )
