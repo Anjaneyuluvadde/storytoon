@@ -8,7 +8,7 @@ StoryToon turns a Hindi or English script plus selected characters into an anima
 - **Architecture pipeline:**
   `Script + Selected Characters` -> `Analyzer (Claude API, strict JSON)` -> `Validator (Pydantic + Asset Library)` -> `TTS per Dialogue Line (ElevenLabs / Azure Neural TTS, FFmpeg loudnorm, ffprobe duration)` -> `Timeline Builder (timeline.json in frames)` -> `Remotion Renderer (scene by scene, parallel)` -> `FFmpeg Concat + Music + Watermark` -> `Final MP4`
 - **Tech stack:**
-  - Backend: Python 3.12 (`3.11+`), FastAPI `0.165.0`, Pydantic `2.14.4`, Pillow `13.0.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, Celery `5.7.0`, Redis `7.0.1`, Postgres `16`
+  - Backend: Python 3.12 (`3.11+`), FastAPI `0.165.0`, Pydantic `2.14.4`, Pillow `13.0.0`, SQLAlchemy `2.1.9`, Alembic `1.20.1`, `psycopg[binary]` `3.3.9`, `anthropic` `2.16.0`, Celery `5.7.0` (Phase 9+), Redis `7.0.1` (Phase 9+), SQLite local dev (`storage/dev.db`) -> Supabase Postgres (final)
   - Renderer: Remotion `4.0.548` (React `19.3.1`, TypeScript `5.9.3`), FFmpeg `8.1`
   - Frontend: Next.js `16.4.6`, Tailwind CSS `4.3.5`, TanStack Query `5.108.4`
   - LLM: Anthropic Claude API
@@ -33,7 +33,7 @@ StoryToon/
     DEFERRED_CHECKS.md
     scene.schema.json
   backend/
-    app/ (main.py, config.py, health.py, api/, services/, models/, schemas/, workers/)
+    app/ (main.py, config.py, db.py, health.py, api/, services/, models/, schemas/, workers/)
     scripts/ (generate_sample_assets.py, export_scene_schema.py)
     tests/
     Dockerfile
@@ -101,3 +101,14 @@ StoryToon/
 - **Decisions made:**
   - Empty dialogue `text` and empty `Scene.dialogue` are allowed structurally at Pydantic parse time so `validate_against_library` reports them as readable errors without raising; enum values, extra fields, `Scene.id >= 1`, timing ranges, and required non-empty identifiers remain strict at parse time.
   - `apply_scene_defaults` drops unknown characters and repairs invalid asset references deterministically (tie-breaking backgrounds alphabetically by tag) while never inventing characters or auto-fixing structural/dialogue-content errors.
+
+### Database Layer Prep (SQLite Local Mode for Phases 4–8 -> Supabase Postgres)
+- **Built:**
+  - `backend/app/db.py`: Portable SQLAlchemy `Base`, safe `resolve_database_url` (constraining local SQLite DB files inside `storage/`), `create_db_engine` (SQLite `PRAGMA foreign_keys=ON` / `busy_timeout=5000` and Postgres `connect_timeout`), `get_engine`, `get_session_factory`, `get_db_session`, and `ping_database` (`SELECT 1`).
+  - `backend/app/health.py`: Replaced raw TCP socket database check with real SQLAlchemy `SELECT 1` via `ping_database`.
+  - `.env` (local, gitignored) configured with `DATABASE_URL=sqlite:///./storage/dev.db`; `.gitignore` updated with `*.db*` patterns.
+  - Installed and pinned `sqlalchemy==2.1.9`, `alembic==1.20.1`, `psycopg[binary]==3.3.9`, and `anthropic==2.16.0` in `backend/requirements.txt` and `backend/requirements.lock` (UTF-8 without BOM).
+- **Decisions made:**
+  - Local development uses `sqlite:///./storage/dev.db` through Phase 8, using strictly portable SQLAlchemy column types (`String`, `Text`, `JSON`, `DateTime(timezone=True)`, `Uuid`) and Alembic batch mode so switching to Supabase Postgres is only a `DATABASE_URL` change.
+  - Redis and Celery remain optional / not required until Phase 9.
+  - Docker and Supabase Postgres checks (`sslmode=require`, `alembic upgrade head`, RLS, `prepare_threshold=None` for transaction pooler) are tracked as `NOT VERIFIED` in `docs/DEFERRED_CHECKS.md`.

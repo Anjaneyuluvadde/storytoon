@@ -1,8 +1,43 @@
-# Deferred Checks (Requires Docker)
+# Deferred Checks (`NOT VERIFIED`)
 
-These checks are deferred while working in **no-Docker mode (Phases 1–3)**. Run them once Docker Desktop is installed before beginning Phase 4.
+All Docker checks and real Postgres (Supabase) checks below remain **NOT VERIFIED** while developing locally with `DATABASE_URL=sqlite:///./storage/dev.db` and without Docker, Redis, or Celery (Phases 1–8).
 
-## Phase 1 (`foundation`)
+## Supabase / Real Postgres Checks (`NOT VERIFIED`)
+
+Run before switching production / final verification to Supabase Postgres:
+
+1. **Migrations via Direct or Session Pooler Connection (`sslmode=require`)**
+   - Set `DATABASE_URL` to the Supabase **direct** or **session pooler** URL with `sslmode=require` (do not run DDL migrations through the transaction pooler):
+     ```text
+     postgresql+psycopg://postgres.<project-ref>:<password>@<host>:5432/postgres?sslmode=require
+     ```
+   - Run:
+     ```powershell
+     cd backend
+     .\.venv\Scripts\python.exe -m alembic upgrade head
+     ```
+   - Expected: all migrations apply cleanly against Postgres without SQLite-only assumptions.
+
+2. **Transaction Pooler Prepared-Statement Setting**
+   - If the runtime application uses Supabase's **transaction pooler** (port `6543` / PgBouncer transaction mode), disable psycopg server-side prepared statements (`prepare_threshold=None` in `connect_args` / connection options).
+
+3. **Full Test Suite Against Real Postgres**
+   - Point test `DATABASE_URL` at a dedicated Supabase/Postgres test database with `sslmode=require` and run:
+     ```powershell
+     cd backend
+     .\.venv\Scripts\python.exe -m pytest -v
+     ```
+   - Expected: all tests pass cleanly against real Postgres.
+
+4. **Supabase Security Hardening**
+   - **Enable Row Level Security (RLS) on all tables** in Supabase (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY;`).
+   - **Use no `anon` key** in the backend or frontend; StoryToon accesses Postgres strictly from the backend via `DATABASE_URL` (server-side role), never via browser PostgREST.
+
+---
+
+## Docker Checks (`NOT VERIFIED`)
+
+### Phase 1 (`foundation`)
 
 1. **Docker Compose stack startup (`postgres`, `redis`, `backend`)**
    ```powershell
@@ -30,7 +65,7 @@ These checks are deferred while working in **no-Docker mode (Phases 1–3)**. Ru
    docker compose down
    ```
 
-## Phase 2 (`asset_library`)
+### Phase 2 (`asset_library`)
 
 1. **Containerized asset library endpoints and media serving**
    ```powershell

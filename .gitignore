@@ -30,6 +30,10 @@ storage/scenes/*
 !storage/scenes/.gitkeep
 storage/output/*
 !storage/output/.gitkeep
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.mp4
 *.wav
 !assets/**/*.wav

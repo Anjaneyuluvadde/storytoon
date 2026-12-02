@@ -29,15 +29,16 @@ storytoon/
 - **Python 3.11+** (verified locally with `py -3.12` / Python `3.12.10`)
 - **Node.js 22+** and **npm 10+**
 - **FFmpeg** on `PATH`
-- **Docker Desktop** (for Postgres, Redis, and containerized backend; deferred until Phase 4)
+- **Docker Desktop** (optional; deferred; local development uses SQLite via `DATABASE_URL=sqlite:///./storage/dev.db` and later switches to Supabase Postgres via `DATABASE_URL`)
 
-## Quick Start (Native Development, Phases 1–3)
+## Quick Start (Local Development, Phases 1–8)
 
 ### 1. Environment Configuration
-`DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty).
+`DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty). For local development without Docker or Postgres, set `DATABASE_URL=sqlite:///./storage/dev.db` in `.env` (never commit `.env`):
 
 ```powershell
 Copy-Item .env.example .env
+# Edit .env and set: DATABASE_URL=sqlite:///./storage/dev.db
 ```
 
 ### 2. Backend (`backend/`)
@@ -52,7 +53,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 Verify `/health`, asset endpoints, and media serving:
 ```powershell
 curl.exe -sS http://127.0.0.1:8000/health
-# {"app":"ok","database":"unavailable","redis":"unavailable"}
+# {"app":"ok","database":"ok","redis":"unavailable"}  (or "not_configured" when REDIS_URL is unset)
 curl.exe -sS http://127.0.0.1:8000/characters
 curl.exe -sS http://127.0.0.1:8000/backgrounds
 ```

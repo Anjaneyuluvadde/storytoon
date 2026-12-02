@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import ConfigurationError, Settings, load_settings
+from app.db import ping_database, resolve_database_url
 from app.health import probe_database, probe_redis
 from app.main import create_app
 
@@ -16,7 +17,16 @@ def _test_settings(
     *,
     database_url: str = "postgresql+psycopg://storytoon:storytoon@localhost:5432/storytoon",
     redis_url: str | None = "redis://localhost:6379/0",
+    storage_dir: Path | None = None,
 ) -> Settings:
+    if storage_dir is not None:
+        return Settings(
+            app_env="test",
+            database_url=database_url,
+            redis_url=redis_url,
+            storage_dir=storage_dir,
+            _env_file=None,
+        )
     return Settings(
         app_env="test",
         database_url=database_url,
@@ -26,13 +36,14 @@ def _test_settings(
 
 
 def test_health_reports_ok_when_dependencies_reachable(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """GET /health returns ok for app, database, and redis when reachable."""
-    monkeypatch.setattr("app.health.probe_database", lambda _url: "ok")
+    """GET /health returns ok for app, database (via real SELECT 1), and redis when reachable."""
+    db_url = f"sqlite:///{(tmp_path / 'health.db').as_posix()}"
     monkeypatch.setattr("app.health.probe_redis", lambda _url: "ok")
 
-    client = TestClient(create_app(_test_settings()))
+    client = TestClient(create_app(_test_settings(database_url=db_url, storage_dir=tmp_path)))
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {
@@ -51,7 +62,13 @@ def test_health_reports_unavailable_when_dependencies_down(
 
     monkeypatch.setattr("app.health.socket.create_connection", _refused)
 
-    client = TestClient(create_app(_test_settings()))
+    client = TestClient(
+        create_app(
+            _test_settings(
+                database_url="postgresql+psycopg://storytoon:storytoon@127.0.0.1:59999/storytoon"
+            )
+        )
+    )
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {
@@ -62,12 +79,14 @@ def test_health_reports_unavailable_when_dependencies_down(
 
 
 def test_health_reports_not_configured_for_missing_optional_redis(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """GET /health reports not_configured when redis_url is unset."""
-    monkeypatch.setattr("app.health.probe_database", lambda _url: "ok")
+    db_url = f"sqlite:///{(tmp_path / 'health_noredis.db').as_posix()}"
 
-    client = TestClient(create_app(_test_settings(redis_url=None)))
+    client = TestClient(
+        create_app(_test_settings(database_url=db_url, redis_url=None, storage_dir=tmp_path))
+    )
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {
@@ -77,25 +96,48 @@ def test_health_reports_not_configured_for_missing_optional_redis(
     }
 
 
-def test_probe_database_and_redis_with_mock_sockets(
+def test_probe_database_uses_sqlalchemy_select_1_and_redis_mock_sockets(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Probes handle ok, unreachable, and not_configured states cleanly."""
+    """Probes execute real SELECT 1 for DB and handle unreachable/not_configured cleanly."""
     assert probe_database(None) == "not_configured"
     assert probe_database("") == "not_configured"
     assert probe_redis(None) == "not_configured"
     assert probe_redis("") == "not_configured"
+
+    db_url = f"sqlite:///{(tmp_path / 'probe.db').as_posix()}"
+    assert ping_database(db_url, storage_dir=tmp_path) is True
+    assert probe_database(db_url, storage_dir=tmp_path) == "ok"
+    assert (
+        probe_database("postgresql+psycopg://u:p@127.0.0.1:59999/db", timeout_sec=1.0)
+        == "unavailable"
+    )
 
     mock_conn = MagicMock()
     mock_conn.__enter__.return_value = mock_conn
     mock_conn.recv.return_value = b"+PONG\r\n"
     monkeypatch.setattr("app.health.socket.create_connection", lambda *_a, **_kw: mock_conn)
 
-    assert probe_database("postgresql+psycopg://u:p@localhost:5432/db") == "ok"
     assert probe_redis("redis://localhost:6379/0") == "ok"
 
     mock_conn.recv.return_value = b"-ERR auth required\r\n"
     assert probe_redis("redis://localhost:6379/0") == "unavailable"
+
+
+def test_resolve_database_url_constrains_local_db_inside_storage(tmp_path: Path) -> None:
+    """Local file DB paths resolve inside storage/ and reject traversal or outside paths."""
+    resolved = resolve_database_url("sqlite:///./storage/dev.db")
+    assert resolved.endswith("/storage/dev.db")
+
+    for bad_url in (
+        "sqlite:///:memory:",
+        "sqlite:///./storage/../escape.db",
+        "sqlite:///./storage/%2e%2e/escape.db",
+        f"sqlite:///{(tmp_path / 'outside.db').as_posix()}",
+    ):
+        with pytest.raises(ValueError):
+            resolve_database_url(bad_url)
 
 
 def test_missing_required_env_fails_fast(
@@ -118,6 +160,8 @@ def test_missing_required_env_fails_fast(
 def test_app_startup_fails_fast_without_database_url(tmp_path: Path) -> None:
     """Importing app.main without DATABASE_URL fails fast with exit code != 0."""
     clean_env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
+    # Override any local repo-root .env so the subprocess has an empty DATABASE_URL.
+    clean_env["DATABASE_URL"] = ""
     clean_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
 
     result = subprocess.run(  # noqa: S603
