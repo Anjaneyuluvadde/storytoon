@@ -5,3 +5,4 @@ out
 .venv
 storage
 package-lock.json
+frontend/src/lib/api/schema.d.ts

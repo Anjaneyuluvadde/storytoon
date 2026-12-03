@@ -7,6 +7,7 @@
       "esnext"
     ],
     "allowJs": false,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -26,6 +27,9 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@renderer-shared/*": [
+        "../renderer/src/*"
       ]
     }
   },
@@ -33,6 +37,7 @@
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    "../renderer/src/shared.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],

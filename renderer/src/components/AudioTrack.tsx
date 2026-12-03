@@ -23,20 +23,28 @@ export const AudioTrack: React.FC<AudioTrackProps> = ({
   noSfx,
   resolveAsset,
 }) => {
+  const musicSrc = !noMusic && scene.music !== null ? resolveAsset(scene.music) : "";
+
   return (
     <>
-      {scene.lines.map((line, idx) => (
-        <Sequence
-          key={`${scene.id}-line-${idx}`}
-          from={line.start_frame}
-          durationInFrames={line.duration_frames}
-        >
-          <Audio src={resolveAsset(line.audio_path)} />
-        </Sequence>
-      ))}
-      {!noMusic && scene.music !== null ? (
+      {scene.lines.map((line, idx) => {
+        const lineAudioSrc = resolveAsset(line.audio_path);
+        if (!lineAudioSrc) {
+          return null;
+        }
+        return (
+          <Sequence
+            key={`${scene.id}-line-${idx}`}
+            from={line.start_frame}
+            durationInFrames={line.duration_frames}
+          >
+            <Audio src={lineAudioSrc} />
+          </Sequence>
+        );
+      })}
+      {musicSrc ? (
         <Audio
-          src={resolveAsset(scene.music)}
+          src={musicSrc}
           loop
           volume={(frame) =>
             getMusicVolumeAtFrame(
@@ -50,11 +58,17 @@ export const AudioTrack: React.FC<AudioTrackProps> = ({
         />
       ) : null}
       {!noSfx
-        ? scene.sfx.map((sfxKey, idx) => (
-            <Sequence key={`${scene.id}-sfx-${idx}`} from={0}>
-              <Audio src={resolveAsset(sfxKey)} volume={ANIMATION_CONFIG.audio.sfxVolume} />
-            </Sequence>
-          ))
+        ? scene.sfx.map((sfxKey, idx) => {
+            const sfxSrc = resolveAsset(sfxKey);
+            if (!sfxSrc) {
+              return null;
+            }
+            return (
+              <Sequence key={`${scene.id}-sfx-${idx}`} from={0}>
+                <Audio src={sfxSrc} volume={ANIMATION_CONFIG.audio.sfxVolume} />
+              </Sequence>
+            );
+          })
         : null}
     </>
   );
