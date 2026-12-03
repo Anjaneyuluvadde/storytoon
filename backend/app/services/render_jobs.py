@@ -123,13 +123,16 @@ def _inspect_process_cmdline_windows(pid: int) -> str | None:
         f"Get-CimInstance Win32_Process -Filter 'ProcessId={pid}' "
         "| Select-Object -ExpandProperty CommandLine"
     )
-    proc = subprocess.run(  # noqa: S603
-        [ps_exe, "-NoProfile", "-Command", ps_cmd],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=5,
-    )
+    try:
+        proc = subprocess.run(  # noqa: S603
+            [ps_exe, "-NoProfile", "-Command", ps_cmd],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
     if proc.returncode != 0:
         return None
     text = proc.stdout.strip()
@@ -171,13 +174,17 @@ def find_orphaned_render_pids(active_pids: set[int] | None = None) -> list[int]:
             "$_.CommandLine -like '*render-scene.ts*'"
             ") } | Select-Object -ExpandProperty ProcessId"
         )
-        proc = subprocess.run(  # noqa: S603
-            [ps_exe, "-NoProfile", "-Command", ps_cmd],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
+        try:
+            proc = subprocess.run(  # noqa: S603
+                [ps_exe, "-NoProfile", "-Command", ps_cmd],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            logger.warning("Orphaned render process scan timed out or failed; skipping.")
+            return []
         if proc.returncode == 0:
             for line in proc.stdout.splitlines():
                 line = line.strip()
@@ -612,7 +619,7 @@ def safe_recover_stale_renders(runner: RenderJobRunner, settings: Settings | Non
             logger.warning("Skipping startup stale-render DB recovery: database unreachable.")
             return 0
         return runner.recover_stale_renders()
-    except (SQLAlchemyError, OSError, ValueError) as exc:
+    except (SQLAlchemyError, OSError, ValueError, subprocess.SubprocessError) as exc:
         logger.warning("Skipping startup stale-render DB recovery: %s", exc)
         return 0
 

@@ -10,6 +10,7 @@ from alembic import command
 from app.config import Settings
 from app.db import create_db_engine
 from app.models.project import Project
+from app.models.user import User
 
 
 def _alembic_config(db_url: str, storage_dir: Path) -> Config:
@@ -30,10 +31,15 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
     engine = create_db_engine(db_url, storage_dir=tmp_path)
     try:
         inspector = inspect(engine)
+        assert "users" in inspector.get_table_names()
+        user_cols = {col["name"] for col in inspector.get_columns("users")}
+        assert {"id", "email", "password_hash", "created_at"} <= user_cols
+
         assert "projects" in inspector.get_table_names()
         col_names = {col["name"] for col in inspector.get_columns("projects")}
         assert {
             "id",
+            "user_id",
             "title",
             "script",
             "language",
@@ -48,6 +54,11 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
             "render_timeline_hash",
             "render_error",
             "render_pid",
+            "job_type",
+            "job_stage",
+            "job_percent",
+            "job_error",
+            "celery_task_id",
             "scene_json",
             "timeline_json",
             "warnings",
@@ -55,6 +66,48 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
             "created_at",
             "updated_at",
         } <= col_names
+    finally:
+        engine.dispose()
+
+    command.downgrade(cfg, "0003_add_project_render_fields")
+    engine = create_db_engine(db_url, storage_dir=tmp_path)
+    try:
+        inspector = inspect(engine)
+        assert "users" not in inspector.get_table_names()
+        col_names_v3 = {col["name"] for col in inspector.get_columns("projects")}
+        assert "user_id" not in col_names_v3
+        assert "job_stage" not in col_names_v3
+        assert "render_status" in col_names_v3
+    finally:
+        engine.dispose()
+
+    # Insert an unowned pre-auth dev project at revision 0003; upgrading to 0004 deletes it cleanly.
+    engine = create_db_engine(db_url, storage_dir=tmp_path)
+    try:
+        from sqlalchemy import text
+
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO projects "
+                    "(id, title, script, language, selected_characters, "
+                    "status, warnings, created_at, updated_at) "
+                    "VALUES (:id, 'Dev', 'Script', 'en', '[]', "
+                    "'draft', '[]', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+                ),
+                {"id": uuid.uuid4().hex},
+            )
+    finally:
+        engine.dispose()
+
+    command.upgrade(cfg, "head")
+    engine = create_db_engine(db_url, storage_dir=tmp_path)
+    try:
+        from sqlalchemy import text
+
+        with engine.connect() as conn:
+            count = conn.execute(text("SELECT COUNT(*) FROM projects")).scalar_one()
+            assert count == 0
     finally:
         engine.dispose()
 
@@ -107,13 +160,24 @@ def test_project_timestamps_round_trip_as_utc(tmp_path: Path) -> None:
     local_ts = datetime(2026, 12, 2, 15, 30, 0, tzinfo=ist)
     expected_utc = local_ts.astimezone(UTC)
     project_id = uuid.uuid4()
+    user_id = uuid.uuid4()
 
     engine = create_db_engine(db_url, storage_dir=tmp_path)
     try:
         with Session(engine) as session:
             session.add(
+                User(
+                    id=user_id,
+                    email="utc@example.com",
+                    password_hash="argon2-test-placeholder",  # noqa: S106
+                    created_at=local_ts,
+                )
+            )
+            session.flush()
+            session.add(
                 Project(
                     id=project_id,
+                    user_id=user_id,
                     title="UTC Check",
                     script="Ramu walks down the road.",
                     language="en",

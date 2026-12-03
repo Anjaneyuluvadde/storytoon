@@ -1,9 +1,17 @@
 import re
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +38,29 @@ class Settings(BaseSettings):
     app_env: Literal["development", "staging", "production", "test"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     backend_cors_origins: str = "http://localhost:3000"
+    enable_dev_public_media: bool = False
+
+    jwt_secret_key: SecretStr | None = None
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    jwt_expire_minutes: int = Field(default=30, ge=1, le=1440)
+    auth_cookie_name: str = Field(default="storytoon_session", min_length=1, max_length=64)
+    auth_cookie_secure: bool = False
+    auth_rate_limit_max_attempts: int = Field(default=10, ge=1, le=1000)
+    auth_rate_limit_window_sec: int = Field(default=60, ge=1, le=3600)
+
+    job_runner: Literal["local", "celery"] = "local"
+
+    max_character_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    max_background_upload_bytes: int = Field(
+        default=15 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024
+    )
+    max_upload_image_pixels: int = Field(default=16_777_216, ge=1024, le=100_000_000)
+    user_max_custom_assets_files: int = Field(default=200, ge=1, le=10_000)
+    user_max_custom_assets_mb: int = Field(default=100, ge=1, le=10_000)
+
+    _ephemeral_dev_jwt_secret: str = PrivateAttr(
+        default_factory=lambda: secrets.token_urlsafe(48)
+    )
 
     assets_dir: Path = Field(default_factory=lambda: REPO_ROOT / "assets")
     storage_dir: Path = Field(default_factory=lambda: REPO_ROOT / "storage")
@@ -147,6 +178,57 @@ class Settings(BaseSettings):
                 DEFAULT_GEMINI_MODEL if self.llm_provider == "gemini" else DEFAULT_ANTHROPIC_MODEL
             )
         return self
+
+    @model_validator(mode="after")
+    def _validate_security_posture(self) -> "Settings":
+        if "*" in self.cors_origins_list():
+            raise ValueError(
+                "BACKEND_CORS_ORIGINS must not contain '*' when credentials are enabled."
+            )
+
+        if self.job_runner == "celery" and (not self.redis_url or not self.redis_url.strip()):
+            raise ValueError("REDIS_URL is required when JOB_RUNNER=celery.")
+
+        if self.app_env in ("production", "staging"):
+            if self.enable_dev_public_media:
+                raise ValueError("ENABLE_DEV_PUBLIC_MEDIA must be false in staging/production.")
+            raw_secret = (
+                self.jwt_secret_key.get_secret_value().strip()
+                if self.jwt_secret_key is not None
+                else ""
+            )
+            weak_markers = (
+                "changeme",
+                "secret",
+                "password",
+                "storytoon",
+                "dev-secret",
+                "dev-only",
+                "default",
+                "example",
+                "test-secret",
+            )
+            lowered = raw_secret.lower()
+            if (
+                len(raw_secret) < 32
+                or len(set(raw_secret)) < 8
+                or any(marker in lowered for marker in weak_markers)
+            ):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be set to a strong random secret (>= 32 chars, "
+                    "non-placeholder) in staging/production."
+                )
+        return self
+
+    def get_jwt_secret(self) -> str:
+        """Return configured JWT signing secret (or ephemeral dev/test secret if unset)."""
+        if self.jwt_secret_key is not None:
+            val = self.jwt_secret_key.get_secret_value().strip()
+            if val:
+                return val
+        if self.app_env in ("development", "test"):
+            return self._ephemeral_dev_jwt_secret
+        raise ConfigurationError("JWT_SECRET_KEY is required in non-development environments.")
 
     @field_validator("redis_url", mode="before")
     @classmethod

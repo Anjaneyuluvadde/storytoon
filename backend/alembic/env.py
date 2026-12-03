@@ -6,6 +6,7 @@ from alembic import context
 from app.config import REPO_ROOT, get_settings
 from app.db import Base, create_db_engine, resolve_database_url
 from app.models import project as _project_models  # noqa: F401
+from app.models import user as _user_models  # noqa: F401
 
 config = context.config
 
