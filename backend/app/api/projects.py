@@ -126,7 +126,6 @@ def analyze_project(
         )
         .values(
             status="analyzing",
-            voice_status=None,
             error_message=None,
             updated_at=now,
         )

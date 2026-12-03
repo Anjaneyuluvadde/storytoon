@@ -77,31 +77,6 @@ def count_dialogue_characters(document: SceneDocument) -> int:
     )
 
 
-def clear_scene_audio_fields(scene_json: dict[str, Any]) -> dict[str, Any]:
-    """Return a deep copy of scene_json with all TTS/timeline fields cleared."""
-    doc, errors = parse_scene_document(scene_json)
-    if errors or doc is None:
-        return scene_json
-    cleared_scenes = []
-    for scene in doc.scenes:
-        cleared_lines = [
-            line.model_copy(
-                update={
-                    "audio_path": None,
-                    "duration_sec": None,
-                    "start_sec": None,
-                    "start_frame": None,
-                    "end_frame": None,
-                }
-            )
-            for line in scene.dialogue
-        ]
-        cleared_scenes.append(
-            scene.model_copy(update={"dialogue": cleared_lines, "duration_sec": None})
-        )
-    return doc.model_copy(update={"scenes": cleared_scenes}).model_dump(mode="json")
-
-
 def voice_project_scenes(
     *,
     scene_json: dict[str, Any],

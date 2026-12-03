@@ -397,8 +397,28 @@ def analyze_script(
             document_title = chunk_doc.title
 
         for scene in chunk_doc.scenes:
+            clean_dialogue = [
+                line.model_copy(
+                    update={
+                        "audio_path": None,
+                        "duration_sec": None,
+                        "start_sec": None,
+                        "start_frame": None,
+                        "end_frame": None,
+                    }
+                )
+                for line in scene.dialogue
+            ]
             merged_scenes.append(
-                scene.model_copy(update={"id": len(merged_scenes) + 1})
+                scene.model_copy(
+                    update={
+                        "id": len(merged_scenes) + 1,
+                        "dialogue": clean_dialogue,
+                        "duration_sec": None,
+                        "start_frame": None,
+                        "end_frame": None,
+                    }
+                )
             )
 
         last_scene = merged_scenes[-1]

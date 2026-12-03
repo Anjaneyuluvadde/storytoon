@@ -21,7 +21,7 @@ from app.main import create_app
 from app.models.project import Project, utc_now
 from app.schemas.assets import VoiceConfig
 from app.services.asset_library import AssetLibrary
-from app.services.llm import LLMProvider, LLMResponse
+from app.services.llm import LLMApiError, LLMProvider, LLMResponse
 from app.services.tts import (
     AzureTTSProvider,
     ElevenLabsProvider,
@@ -773,3 +773,184 @@ def test_audio_endpoint_enforces_64hex_wav_and_blocks_traversal_and_symlinks(
             monkeypatch.setattr(Path, "resolve", _fake_resolve)
         sym_resp = client.get(f"/media/storage/audio/{symlink_name}")
         assert sym_resp.status_code == 400
+
+
+def _assert_voice_scene_invariant(project_data: dict[str, Any]) -> None:
+    """Assert scene_json has audio_path/duration_sec only when voice_status is active/voiced."""
+    voice_status = project_data["voice_status"]
+    scene_json = project_data["scene_json"]
+    if voice_status in ("voiced", "voicing", "voice_failed"):
+        return
+    assert project_data["audio_urls"] == {}
+    if scene_json is None:
+        return
+    for scene in scene_json["scenes"]:
+        assert scene.get("duration_sec") is None
+        for line in scene["dialogue"]:
+            assert line.get("audio_path") is None
+            assert line.get("duration_sec") is None
+
+
+def test_failed_reanalysis_keeps_old_scene_json_and_voice_status(tmp_path: Path) -> None:
+    """Failed re-analysis leaves previously voiced scene_json and voice_status untouched."""
+
+    class _FailingLLM:
+        provider_name = "failing_llm"
+
+        def generate(
+            self, system: str, user: str, max_tokens: int, timeout_sec: float
+        ) -> LLMResponse:
+            _ = (system, user, max_tokens, timeout_sec)
+            raise LLMApiError("failing_llm API returned HTTP 503: upstream error")
+
+    client, _ = _setup_migrated_app(tmp_path, scene_payload=_sample_scene_payload())
+    with client:
+        created = client.post(
+            "/projects",
+            json={
+                "title": "Failed Reanalysis Preserves Voiced",
+                "script": "Ramu and Sita walk.",
+                "selected_characters": ["ramu", "sita"],
+                "language": "auto",
+            },
+        ).json()
+        pid = created["id"]
+
+        assert client.post(f"/projects/{pid}/analyze").status_code == 200
+        voiced = client.post(f"/projects/{pid}/voice")
+        assert voiced.status_code == 200
+        voiced_data = voiced.json()
+        assert voiced_data["voice_status"] == "voiced"
+        old_scene_json = voiced_data["scene_json"]
+        old_audio_urls = voiced_data["audio_urls"]
+        assert old_audio_urls
+
+        client.app.state.llm_provider = _FailingLLM()  # type: ignore[attr-defined]
+        failed_reanalyze = client.post(f"/projects/{pid}/analyze")
+        assert failed_reanalyze.status_code == 502
+
+        after_fail = client.get(f"/projects/{pid}").json()
+        assert after_fail["status"] == "failed"
+        assert after_fail["voice_status"] == "voiced"
+        assert after_fail["scene_json"] == old_scene_json
+        assert after_fail["audio_urls"] == old_audio_urls
+        assert after_fail["error_message"] is not None
+        _assert_voice_scene_invariant(after_fail)
+
+
+def test_successful_reanalysis_clears_voice_status_and_audio_fields(tmp_path: Path) -> None:
+    """Successful re-analysis atomically updates scene_json and clears voice_status/audio."""
+    client, _ = _setup_migrated_app(tmp_path, scene_payload=_sample_scene_payload())
+    with client:
+        created = client.post(
+            "/projects",
+            json={
+                "title": "Successful Reanalysis Clears Voiced",
+                "script": "Ramu and Sita walk.",
+                "selected_characters": ["ramu", "sita"],
+                "language": "auto",
+            },
+        ).json()
+        pid = created["id"]
+
+        assert client.post(f"/projects/{pid}/analyze").status_code == 200
+        assert client.post(f"/projects/{pid}/voice").json()["voice_status"] == "voiced"
+
+        new_payload = _sample_scene_payload(
+            ramu_text="नया संवाद!",
+            narrator_text="New narrator line.",
+            sita_text="बिल्कुल सही!",
+        )
+        # Even if an untrusted LLM hallucinated audio_path/duration_sec, analyzer strips them.
+        new_payload["scenes"][0]["dialogue"][0]["audio_path"] = "audio/" + ("f" * 64) + ".wav"
+        new_payload["scenes"][0]["dialogue"][0]["duration_sec"] = 9.99
+        client.app.state.llm_provider = _FakeLLMForVoice(new_payload)  # type: ignore[attr-defined]
+
+        reanalyzed = client.post(f"/projects/{pid}/analyze")
+        assert reanalyzed.status_code == 200
+        rdata = reanalyzed.json()
+        assert rdata["status"] == "analyzed"
+        assert rdata["voice_status"] is None
+        assert rdata["audio_urls"] == {}
+        assert rdata["scene_json"]["scenes"][0]["dialogue"][0]["text"] == "नया संवाद!"
+        _assert_voice_scene_invariant(rdata)
+
+
+def test_scene_voice_status_invariant_across_lifecycle(tmp_path: Path) -> None:
+    """Invariant holds across draft, analyzed, voice_failed, voiced, failed & clean re-analyze."""
+
+    class _FailOnceTTSProvider:
+        provider_name = "fake"
+        model_name = "fail-once-v1"
+        output_format = "wav_44100_mono_pcm"
+
+        def __init__(self, storage_dir: Path) -> None:
+            self._inner = FakeTTSProvider(storage_dir=storage_dir)
+            self.fail_on_call: int | None = 2
+            self.calls = 0
+
+        def synthesize(self, text: str, voice: str, language: TTSLanguage) -> TTSResult:
+            self.calls += 1
+            if self.fail_on_call is not None and self.calls == self.fail_on_call:
+                raise TTSApiError("simulated line 2 outage")
+            return self._inner.synthesize(text, voice, language)
+
+    class _FailOnceLLM:
+        provider_name = "fail_once_llm"
+
+        def generate(
+            self, system: str, user: str, max_tokens: int, timeout_sec: float
+        ) -> LLMResponse:
+            _ = (system, user, max_tokens, timeout_sec)
+            raise LLMApiError("simulated LLM outage")
+
+    tts = _FailOnceTTSProvider(tmp_path)
+    client, _ = _setup_migrated_app(
+        tmp_path, scene_payload=_sample_scene_payload(), tts_override=tts
+    )
+    with client:
+        draft = client.post(
+            "/projects",
+            json={
+                "title": "Invariant Lifecycle",
+                "script": "Ramu meets Sita.",
+                "selected_characters": ["ramu", "sita"],
+            },
+        ).json()
+        pid = draft["id"]
+        _assert_voice_scene_invariant(draft)
+
+        analyzed = client.post(f"/projects/{pid}/analyze").json()
+        assert analyzed["voice_status"] is None
+        _assert_voice_scene_invariant(analyzed)
+
+        # Partial failure -> voice_status='voice_failed' (audio allowed)
+        assert client.post(f"/projects/{pid}/voice").status_code == 502
+        partial = client.get(f"/projects/{pid}").json()
+        assert partial["voice_status"] == "voice_failed"
+        _assert_voice_scene_invariant(partial)
+
+        # Resume voicing -> voiced
+        tts.fail_on_call = None
+        voiced = client.post(f"/projects/{pid}/voice").json()
+        assert voiced["voice_status"] == "voiced"
+        _assert_voice_scene_invariant(voiced)
+
+        # Failed re-analysis preserves voice_status='voiced' & old scene_json;
+        # voicing is blocked while status='failed'
+        good_llm = client.app.state.llm_provider  # type: ignore[attr-defined]
+        client.app.state.llm_provider = _FailOnceLLM()  # type: ignore[attr-defined]
+        assert client.post(f"/projects/{pid}/analyze").status_code == 502
+        after_failed_reanalyze = client.get(f"/projects/{pid}").json()
+        assert after_failed_reanalyze["status"] == "failed"
+        assert after_failed_reanalyze["voice_status"] == "voiced"
+        assert after_failed_reanalyze["scene_json"] == voiced["scene_json"]
+        _assert_voice_scene_invariant(after_failed_reanalyze)
+        assert client.post(f"/projects/{pid}/voice").status_code == 422
+
+        # Successful re-analysis -> voice_status=None and audio fields cleared
+        client.app.state.llm_provider = good_llm  # type: ignore[attr-defined]
+        reanalyzed = client.post(f"/projects/{pid}/analyze").json()
+        assert reanalyzed["status"] == "analyzed"
+        assert reanalyzed["voice_status"] is None
+        _assert_voice_scene_invariant(reanalyzed)
