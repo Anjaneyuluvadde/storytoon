@@ -51,6 +51,7 @@ class Project(Base):
     language: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")
     selected_characters: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    voice_status: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
     scene_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     timeline_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     warnings: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

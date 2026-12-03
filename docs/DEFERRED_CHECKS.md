@@ -27,6 +27,16 @@ All checks requiring external accounts, live APIs, Docker, Redis, or Supabase Po
 3. **Anthropic Live Provider Path (`LLM_PROVIDER=anthropic`)**
    - **Status:** **NOT VERIFIED (needs live service)** — tested with mocked `anthropic` client/errors only.
 
+### Phase 5 (`tts` — Live ElevenLabs & Azure Neural TTS Calls)
+
+1. **ElevenLabs Live Synthesis (`TTS_PROVIDER=elevenlabs`)**
+   - **Status:** **NOT VERIFIED (needs live service)** — tested with mocked `httpx.MockTransport` and FFmpeg normalization only.
+   - **Expected:** `ElevenLabsProvider.synthesize(...)` with `ELEVENLABS_API_KEY` set returns real MP3 audio normalized to 44.1 kHz mono WAV with measured `ffprobe` duration `> 0`.
+
+2. **Azure Neural TTS Live Synthesis (`TTS_PROVIDER=azure`)**
+   - **Status:** **NOT VERIFIED (needs live service)** — tested with mocked `httpx.MockTransport` and FFmpeg normalization only.
+   - **Expected:** `AzureTTSProvider.synthesize(...)` with `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (`centralindia`) synthesizes `hi-IN-MadhurNeural`, `hi-IN-SwaraNeural`, and narrator voices via SSML into normalized 44.1 kHz mono WAVs.
+
 ## Supabase / Real Postgres Checks (`NOT VERIFIED (needs live service)`)
 
 Run before switching production / final verification to Supabase Postgres:

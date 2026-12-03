@@ -237,11 +237,34 @@ def test_settings_llm_provider_and_model_defaults(
     assert from_env.llm_max_output_tokens == 24000
     assert from_env.llm_thinking_level == "high"
     assert from_env.llm_transient_max_attempts == 2
+    assert from_env.tts_provider == "fake"
+    assert from_env.max_tts_characters_per_project == 20000
 
     for invalid_level in ("minimal", "xhigh", "none", ""):
         monkeypatch.setenv("LLM_THINKING_LEVEL", invalid_level)
         with pytest.raises(ConfigurationError, match="LLM_THINKING_LEVEL"):
             load_settings(env_file=Path("nonexistent.env"))
+
+
+def test_settings_tts_validation_rejects_hostile_region_and_voice_ids() -> None:
+    """AZURE_SPEECH_REGION and narrator voice IDs reject unsafe or hostile values."""
+    for bad_region in ("", "CentralIndia", "eastus.evil.com", "central/india", "east us"):
+        with pytest.raises(ValueError):
+            Settings(
+                app_env="test",
+                database_url="postgresql+psycopg://u:p@localhost:5432/db",
+                azure_speech_region=bad_region,
+                _env_file=None,
+            )
+
+    for bad_voice in ("", "../admin", "voice\"onload=1", "hi IN voice"):
+        with pytest.raises(ValueError):
+            Settings(
+                app_env="test",
+                database_url="postgresql+psycopg://u:p@localhost:5432/db",
+                narrator_voice_azure_hi=bad_voice,
+                _env_file=None,
+            )
 
 
 def test_settings_reject_invalid_fps() -> None:

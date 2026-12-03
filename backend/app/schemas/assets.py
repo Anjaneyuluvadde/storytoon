@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9_]+$")
+VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def _validate_slug(value: str, field_name: str) -> str:
@@ -26,8 +27,10 @@ class VoiceConfig(BaseModel):
     @classmethod
     def _strip_voice_id(cls, value: str) -> str:
         stripped = value.strip()
-        if not stripped:
-            raise ValueError("voice_id must not be empty.")
+        if not VOICE_ID_PATTERN.match(stripped):
+            raise ValueError(
+                "voice_id must contain only letters, digits, hyphens, and underscores."
+            )
         return stripped
 
 

@@ -39,6 +39,7 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
             "language",
             "selected_characters",
             "status",
+            "voice_status",
             "scene_json",
             "timeline_json",
             "warnings",
@@ -46,6 +47,16 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
             "created_at",
             "updated_at",
         } <= col_names
+    finally:
+        engine.dispose()
+
+    command.downgrade(cfg, "0001_create_projects_table")
+    engine = create_db_engine(db_url, storage_dir=tmp_path)
+    try:
+        inspector = inspect(engine)
+        assert "projects" in inspector.get_table_names()
+        col_names_v1 = {col["name"] for col in inspector.get_columns("projects")}
+        assert "voice_status" not in col_names_v1
     finally:
         engine.dispose()
 
@@ -89,6 +100,7 @@ def test_project_timestamps_round_trip_as_utc(tmp_path: Path) -> None:
                     language="en",
                     selected_characters=["ramu"],
                     status="draft",
+                    voice_status="voiced",
                     warnings=[],
                     created_at=local_ts,
                     updated_at=local_ts,
@@ -99,6 +111,7 @@ def test_project_timestamps_round_trip_as_utc(tmp_path: Path) -> None:
         with Session(engine) as session:
             loaded = session.get(Project, project_id)
             assert loaded is not None
+            assert loaded.voice_status == "voiced"
             assert loaded.created_at.tzinfo == UTC
             assert loaded.updated_at.tzinfo == UTC
             assert loaded.created_at == expected_utc

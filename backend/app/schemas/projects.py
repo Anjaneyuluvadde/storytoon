@@ -1,11 +1,15 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ProjectLanguage = Literal["auto", "hi", "en"]
 ProjectStatus = Literal["draft", "analyzing", "analyzed", "needs_review", "failed"]
+VoiceStatus = Literal["draft", "voicing", "voiced", "voice_failed"]
+
+_AUDIO_KEY_PATTERN = re.compile(r"^audio/[0-9a-f]{64}\.wav$")
 
 
 class ProjectCreate(BaseModel):
@@ -43,6 +47,38 @@ class ProjectCreate(BaseModel):
         return cleaned
 
 
+class VoiceProjectRequest(BaseModel):
+    """Optional request payload for POST /projects/{id}/voice."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    allow_needs_review: bool = False
+
+
+def build_audio_urls(scene_json: dict[str, Any] | None) -> dict[str, str]:
+    """Build relative /media/storage/audio/<hash>.wav URLs from stored audio_path keys."""
+    if not isinstance(scene_json, dict):
+        return {}
+    scenes = scene_json.get("scenes")
+    if not isinstance(scenes, list):
+        return {}
+    urls: dict[str, str] = {}
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            continue
+        dialogue = scene.get("dialogue")
+        if not isinstance(dialogue, list):
+            continue
+        for line in dialogue:
+            if not isinstance(line, dict):
+                continue
+            audio_path = line.get("audio_path")
+            if isinstance(audio_path, str) and _AUDIO_KEY_PATTERN.match(audio_path):
+                filename = audio_path.split("/", 1)[1]
+                urls[audio_path] = f"/media/storage/audio/{filename}"
+    return urls
+
+
 class ProjectResponse(BaseModel):
     """Public API representation of a stored project."""
 
@@ -54,9 +90,17 @@ class ProjectResponse(BaseModel):
     language: ProjectLanguage
     selected_characters: list[str]
     status: ProjectStatus
+    voice_status: VoiceStatus | None = None
     scene_json: dict[str, Any] | None = None
+    audio_urls: dict[str, str] = Field(default_factory=dict)
     timeline_json: dict[str, Any] | None = None
     warnings: list[str] = Field(default_factory=list)
     error_message: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def _populate_audio_urls(self) -> "ProjectResponse":
+        if not self.audio_urls and self.scene_json is not None:
+            self.audio_urls = build_audio_urls(self.scene_json)
+        return self

@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -8,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+AZURE_REGION_PATTERN = re.compile(r"^[a-z0-9-]+$")
+VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 class ConfigurationError(RuntimeError):
@@ -42,6 +45,12 @@ class Settings(BaseSettings):
     analyzer_timeout_sec: float = Field(default=60.0, gt=0.0, le=600.0)
     analyzing_stale_timeout_sec: int = Field(default=300, ge=1, le=86400)
 
+    tts_provider: Literal["fake", "elevenlabs", "azure"] = "fake"
+    elevenlabs_model_id: str = "eleven_multilingual_v2"
+    tts_timeout_sec: float = Field(default=30.0, gt=0.0, le=300.0)
+    tts_transient_max_attempts: int = Field(default=3, ge=1, le=10)
+    max_tts_characters_per_project: int = Field(default=20000, ge=1, le=200000)
+    voicing_stale_timeout_sec: int = Field(default=300, ge=1, le=86400)
     elevenlabs_api_key: SecretStr | None = None
     azure_speech_key: SecretStr | None = None
     azure_speech_region: str = "centralindia"
@@ -64,18 +73,40 @@ class Settings(BaseSettings):
 
     @field_validator(
         "llm_model",
-        "azure_speech_region",
+        "elevenlabs_model_id",
         "database_url",
-        "narrator_voice_elevenlabs_hi",
-        "narrator_voice_elevenlabs_en",
-        "narrator_voice_azure_hi",
-        "narrator_voice_azure_en",
     )
     @classmethod
     def _require_non_empty(cls, value: str) -> str:
         stripped = value.strip()
         if not stripped:
             raise ValueError("Configuration string must not be empty.")
+        return stripped
+
+    @field_validator("azure_speech_region")
+    @classmethod
+    def _validate_azure_region(cls, value: str) -> str:
+        stripped = value.strip()
+        if not AZURE_REGION_PATTERN.match(stripped):
+            raise ValueError(
+                "AZURE_SPEECH_REGION must match ^[a-z0-9-]+$ (lowercase letters, digits, hyphens)."
+            )
+        return stripped
+
+    @field_validator(
+        "narrator_voice_elevenlabs_hi",
+        "narrator_voice_elevenlabs_en",
+        "narrator_voice_azure_hi",
+        "narrator_voice_azure_en",
+    )
+    @classmethod
+    def _validate_narrator_voice_id(cls, value: str) -> str:
+        stripped = value.strip()
+        if not VOICE_ID_PATTERN.match(stripped):
+            raise ValueError(
+                "Voice ID must match ^[A-Za-z0-9_-]{1,128}$ "
+                "(letters, digits, hyphens, underscores)."
+            )
         return stripped
 
     @model_validator(mode="after")
@@ -106,6 +137,16 @@ class Settings(BaseSettings):
         """Return non-empty configured LLM API key secrets for redaction."""
         secrets: list[str] = []
         for candidate in (self.gemini_api_key, self.anthropic_api_key):
+            if candidate is not None:
+                val = candidate.get_secret_value().strip()
+                if val:
+                    secrets.append(val)
+        return secrets
+
+    def tts_api_key_secrets(self) -> list[str]:
+        """Return non-empty configured TTS API key secrets for redaction."""
+        secrets: list[str] = []
+        for candidate in (self.elevenlabs_api_key, self.azure_speech_key):
             if candidate is not None:
                 val = candidate.get_secret_value().strip()
                 if val:

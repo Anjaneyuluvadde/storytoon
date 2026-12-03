@@ -58,10 +58,11 @@ curl.exe -sS http://127.0.0.1:8000/health
 curl.exe -sS http://127.0.0.1:8000/characters
 curl.exe -sS http://127.0.0.1:8000/backgrounds
 ```
-Run the LLM diagnostic ping or script analyzer evaluation across `samples/` (use `--mock` offline without live API calls, or omit `--mock` when `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` is configured in `.env`):
+Run the LLM diagnostic ping, script analyzer evaluation, or offline Hindi voicing check across `samples/` (use `--mock` / `FakeTTSProvider` offline without live API calls, or configure keys in `.env` for live services):
 ```powershell
 .\.venv\Scripts\python.exe scripts\llm_ping.py --mock
 .\.venv\Scripts\python.exe scripts\evaluate_analyzer.py --mock
+.\.venv\Scripts\python.exe scripts\voice_sample.py
 ```
 Regenerate placeholder sample assets if needed:
 ```powershell
