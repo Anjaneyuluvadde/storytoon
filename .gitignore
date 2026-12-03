@@ -26,6 +26,8 @@ build/
 # Generated storage outputs (keep folder structure via .gitkeep)
 storage/audio/*
 !storage/audio/.gitkeep
+storage/timelines/*
+!storage/timelines/.gitkeep
 storage/scenes/*
 !storage/scenes/.gitkeep
 storage/output/*

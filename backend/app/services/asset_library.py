@@ -398,3 +398,63 @@ class AssetLibrary:
     def has_music(self, tag: str) -> bool:
         """Return True if music tag exists in the loaded asset library."""
         return tag in self.music
+
+    def get_background_asset_path(self, tag: str) -> str:
+        """Return assets-relative forward-slash path for a validated background tag."""
+        item = self.get_background(tag)
+        if item is None:
+            raise AssetLibraryError(f"Unknown background tag: '{tag}'.")
+        return f"backgrounds/{item.file}"
+
+    def get_sfx_asset_path(self, tag: str) -> str:
+        """Return assets-relative forward-slash path for a validated SFX tag."""
+        item = self.sfx.get(tag)
+        if item is None:
+            raise AssetLibraryError(f"Unknown sfx tag: '{tag}'.")
+        return f"sfx/{item.file}"
+
+    def get_music_asset_path(self, tag: str) -> str:
+        """Return assets-relative forward-slash path for a validated music tag."""
+        item = self.music.get(tag)
+        if item is None:
+            raise AssetLibraryError(f"Unknown music tag: '{tag}'.")
+        return f"music/{item.file}"
+
+    def get_character_pose_asset_path(self, char_id: str, pose: str) -> str:
+        """Return assets-relative forward-slash path for a validated character pose."""
+        manifest = self.get_character(char_id)
+        if manifest is None:
+            raise AssetLibraryError(f"Unknown character id: '{char_id}'.")
+        rel_file = manifest.poses.get(pose)
+        if rel_file is None:
+            raise AssetLibraryError(f"Character '{char_id}' has no pose '{pose}'.")
+        return f"characters/{char_id}/{rel_file}"
+
+    def get_character_expression_asset_path(self, char_id: str, expression: str) -> str:
+        """Return assets-relative forward-slash path for a validated character expression."""
+        manifest = self.get_character(char_id)
+        if manifest is None:
+            raise AssetLibraryError(f"Unknown character id: '{char_id}'.")
+        rel_file = manifest.expressions.get(expression)
+        if rel_file is None:
+            raise AssetLibraryError(
+                f"Character '{char_id}' has no expression '{expression}'."
+            )
+        return f"characters/{char_id}/{rel_file}"
+
+    def get_character_mouth_asset_paths(self, char_id: str) -> tuple[str | None, str | None]:
+        """Return (mouth_open, mouth_closed) assets-relative forward-slash paths."""
+        manifest = self.get_character(char_id)
+        if manifest is None:
+            raise AssetLibraryError(f"Unknown character id: '{char_id}'.")
+        open_path = (
+            f"characters/{char_id}/{manifest.mouth_open}"
+            if manifest.mouth_open is not None
+            else None
+        )
+        closed_path = (
+            f"characters/{char_id}/{manifest.mouth_closed}"
+            if manifest.mouth_closed is not None
+            else None
+        )
+        return open_path, closed_path

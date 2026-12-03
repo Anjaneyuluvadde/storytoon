@@ -1,0 +1,366 @@
+{
+  "$defs": {
+    "Camera": {
+      "description": "Allowed camera motion presets for a scene.",
+      "enum": [
+        "static",
+        "slow_zoom_in",
+        "slow_zoom_out",
+        "pan_left",
+        "pan_right"
+      ],
+      "title": "Camera",
+      "type": "string"
+    },
+    "Emotion": {
+      "description": "Allowed dialogue emotions mapped to character expressions.",
+      "enum": [
+        "neutral",
+        "happy",
+        "angry",
+        "sad",
+        "surprised"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    },
+    "Position": {
+      "description": "Allowed horizontal character placement slots in a scene.",
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "title": "Position",
+      "type": "string"
+    },
+    "TimeOfDay": {
+      "description": "Allowed lighting / time-of-day categories for a scene.",
+      "enum": [
+        "day",
+        "evening",
+        "night",
+        "indoor"
+      ],
+      "title": "TimeOfDay",
+      "type": "string"
+    },
+    "TimelineCharacter": {
+      "additionalProperties": false,
+      "description": "Character visual assignment with pre-resolved assets-relative PNG keys.",
+      "properties": {
+        "expression": {
+          "minLength": 1,
+          "title": "Expression",
+          "type": "string"
+        },
+        "expression_path": {
+          "description": "Assets-relative forward-slash PNG key for the character's initial expression.",
+          "title": "Expression Path",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "mouth_closed_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional assets-relative forward-slash PNG key for closed mouth overlay.",
+          "title": "Mouth Closed Path"
+        },
+        "mouth_open_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional assets-relative forward-slash PNG key for open mouth overlay.",
+          "title": "Mouth Open Path"
+        },
+        "pose": {
+          "minLength": 1,
+          "title": "Pose",
+          "type": "string"
+        },
+        "pose_path": {
+          "description": "Assets-relative forward-slash PNG key for the character's initial pose.",
+          "title": "Pose Path",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "pose",
+        "expression",
+        "pose_path",
+        "expression_path"
+      ],
+      "title": "TimelineCharacter",
+      "type": "object"
+    },
+    "TimelineLine": {
+      "additionalProperties": false,
+      "description": "Single spoken or narrated dialogue line with scene-local frame timings.",
+      "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Action"
+        },
+        "action_pose_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Resolved assets-relative PNG key for speaker's line action pose when action is set.",
+          "title": "Action Pose Path"
+        },
+        "audio_path": {
+          "description": "Storage-relative forward-slash key matching audio/<64-hex>.wav.",
+          "title": "Audio Path",
+          "type": "string"
+        },
+        "duration_frames": {
+          "description": "Line frame count (end_frame - start_frame).",
+          "exclusiveMinimum": 0,
+          "title": "Duration Frames",
+          "type": "integer"
+        },
+        "duration_sec": {
+          "exclusiveMinimum": 0.0,
+          "title": "Duration Sec",
+          "type": "number"
+        },
+        "emotion": {
+          "$ref": "#/$defs/Emotion"
+        },
+        "emotion_expression_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Resolved assets-relative PNG key for speaker's line emotion expression, or null for narrator.",
+          "title": "Emotion Expression Path"
+        },
+        "end_frame": {
+          "description": "Scene-local exclusive end frame within the containing scene.",
+          "exclusiveMinimum": 0,
+          "title": "End Frame",
+          "type": "integer"
+        },
+        "speaker": {
+          "minLength": 1,
+          "title": "Speaker",
+          "type": "string"
+        },
+        "start_frame": {
+          "description": "Scene-local inclusive start frame within the containing scene.",
+          "minimum": 0,
+          "title": "Start Frame",
+          "type": "integer"
+        },
+        "subtitle": {
+          "description": "Dialogue text passed strictly for subtitle rendering.",
+          "minLength": 1,
+          "title": "Subtitle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "speaker",
+        "emotion",
+        "subtitle",
+        "audio_path",
+        "duration_sec",
+        "start_frame",
+        "end_frame",
+        "duration_frames"
+      ],
+      "title": "TimelineLine",
+      "type": "object"
+    },
+    "TimelineScene": {
+      "additionalProperties": false,
+      "description": "Single scene entry with global video frame offsets and scene-local lines.",
+      "properties": {
+        "background": {
+          "description": "Assets-relative forward-slash PNG key for the scene background.",
+          "title": "Background",
+          "type": "string"
+        },
+        "camera": {
+          "$ref": "#/$defs/Camera"
+        },
+        "characters": {
+          "items": {
+            "$ref": "#/$defs/TimelineCharacter"
+          },
+          "title": "Characters",
+          "type": "array"
+        },
+        "duration_frames": {
+          "description": "Total scene frames (end_frame - start_frame); sum of pads, lines, and gaps.",
+          "exclusiveMinimum": 0,
+          "title": "Duration Frames",
+          "type": "integer"
+        },
+        "end_frame": {
+          "description": "Global exclusive end frame in the final assembled video.",
+          "exclusiveMinimum": 0,
+          "title": "End Frame",
+          "type": "integer"
+        },
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/TimelineLine"
+          },
+          "minItems": 1,
+          "title": "Lines",
+          "type": "array"
+        },
+        "music": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional assets-relative forward-slash WAV key for background music.",
+          "title": "Music"
+        },
+        "sfx": {
+          "description": "List of assets-relative forward-slash WAV keys for scene SFX.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sfx",
+          "type": "array"
+        },
+        "start_frame": {
+          "description": "Global inclusive start frame in the final assembled video.",
+          "minimum": 0,
+          "title": "Start Frame",
+          "type": "integer"
+        },
+        "time_of_day": {
+          "$ref": "#/$defs/TimeOfDay"
+        }
+      },
+      "required": [
+        "id",
+        "start_frame",
+        "end_frame",
+        "duration_frames",
+        "background",
+        "time_of_day",
+        "camera",
+        "lines"
+      ],
+      "title": "TimelineScene",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Root frame-exact timeline contract consumed by Remotion and FFmpeg pipelines.\n\nFrame conventions:\n- Scene `start_frame` and `end_frame` (exclusive) are global positions in the final video.\n- Dialogue line `start_frame` and `end_frame` (exclusive) are scene-local within each scene.\n- Scenes are contiguous back-to-back (`scene[i].start_frame == scene[i-1].end_frame`).",
+  "properties": {
+    "fps": {
+      "enum": [
+        24,
+        25,
+        30,
+        50,
+        60
+      ],
+      "title": "Fps",
+      "type": "integer"
+    },
+    "height": {
+      "maximum": 4320,
+      "minimum": 240,
+      "title": "Height",
+      "type": "integer"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/TimelineScene"
+      },
+      "minItems": 1,
+      "title": "Scenes",
+      "type": "array"
+    },
+    "source_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Hash",
+      "type": "string"
+    },
+    "total_frames": {
+      "exclusiveMinimum": 0,
+      "title": "Total Frames",
+      "type": "integer"
+    },
+    "version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Version",
+      "type": "string"
+    },
+    "width": {
+      "maximum": 7680,
+      "minimum": 320,
+      "title": "Width",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "fps",
+    "width",
+    "height",
+    "total_frames",
+    "source_hash",
+    "scenes"
+  ],
+  "title": "TimelineDocument",
+  "type": "object"
+}

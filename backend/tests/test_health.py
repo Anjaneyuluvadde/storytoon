@@ -268,14 +268,24 @@ def test_settings_tts_validation_rejects_hostile_region_and_voice_ids() -> None:
 
 
 def test_settings_reject_invalid_fps() -> None:
-    """Invalid FPS values fail validation."""
-    with pytest.raises(ValueError):
-        Settings(
+    """VIDEO_FPS accepts only 24, 25, 30, 50, 60 and rejects all other values."""
+    for valid_fps in (24, 25, 30, 50, 60):
+        ok = Settings(
             app_env="test",
             database_url="postgresql+psycopg://u:p@localhost:5432/db",
-            video_fps=0,
+            video_fps=valid_fps,
             _env_file=None,
         )
+        assert ok.video_fps == valid_fps
+
+    for bad_fps in (0, 15, 29, 29.97, 120):
+        with pytest.raises(ValueError):
+            Settings(
+                app_env="test",
+                database_url="postgresql+psycopg://u:p@localhost:5432/db",
+                video_fps=bad_fps,
+                _env_file=None,
+            )
 
 
 def test_settings_resolve_relative_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

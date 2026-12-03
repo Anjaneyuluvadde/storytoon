@@ -11,6 +11,7 @@ DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 AZURE_REGION_PATTERN = re.compile(r"^[a-z0-9-]+$")
 VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+ALLOWED_VIDEO_FPS = frozenset({24, 25, 30, 50, 60})
 
 
 class ConfigurationError(RuntimeError):
@@ -32,7 +33,15 @@ class Settings(BaseSettings):
 
     assets_dir: Path = Field(default_factory=lambda: REPO_ROOT / "assets")
     storage_dir: Path = Field(default_factory=lambda: REPO_ROOT / "storage")
-    video_fps: int = Field(default=30, ge=1, le=120)
+    video_fps: int = 30
+    video_width: int = Field(default=1920, ge=320, le=7680)
+    video_height: int = Field(default=1080, ge=240, le=4320)
+    scene_start_pad_sec: float = Field(default=0.5, ge=0.0, le=10.0)
+    line_gap_sec: float = Field(default=0.4, ge=0.0, le=10.0)
+    scene_end_pad_sec: float = Field(default=0.7, ge=0.0, le=10.0)
+    max_video_minutes: int = Field(default=30, ge=1, le=240)
+    max_scenes: int = Field(default=200, ge=1, le=5000)
+    max_lines_per_scene: int = Field(default=100, ge=1, le=1000)
 
     llm_provider: Literal["anthropic", "gemini"] = "gemini"
     llm_model: str = DEFAULT_GEMINI_MODEL
@@ -70,6 +79,14 @@ class Settings(BaseSettings):
         if not path.is_absolute():
             return (Path.cwd() / path).resolve()
         return path.resolve()
+
+    @field_validator("video_fps")
+    @classmethod
+    def _validate_video_fps(cls, value: int) -> int:
+        if value not in ALLOWED_VIDEO_FPS:
+            allowed = ", ".join(str(fps) for fps in sorted(ALLOWED_VIDEO_FPS))
+            raise ValueError(f"VIDEO_FPS must be one of: {allowed}.")
+        return value
 
     @field_validator(
         "llm_model",
