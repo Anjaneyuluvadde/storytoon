@@ -6,11 +6,14 @@
   "scripts": {
     "dev": "remotion studio src/index.ts",
     "build": "remotion bundle src/index.ts --out-dir dist",
+    "test": "node --test --experimental-strip-types tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
-    "format:check": "prettier --config ../.prettierrc.json --check \"src/**/*.{ts,tsx}\" eslint.config.mjs remotion.config.ts"
+    "lint": "eslint src tests",
+    "format:check": "prettier --config ../.prettierrc.json --check \"src/**/*.{ts,tsx}\" \"tests/**/*.ts\" eslint.config.mjs remotion.config.ts"
   },
   "dependencies": {
+    "@fontsource/noto-sans-devanagari": "5.3.0",
+    "@remotion/media": "4.0.548",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.548"
