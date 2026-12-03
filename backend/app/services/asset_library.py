@@ -114,6 +114,7 @@ class LoadedCharacter:
 
     manifest: CharacterManifest
     response: CharacterResponse
+    rel_prefix: str = ""
 
 
 @dataclass(frozen=True)
@@ -122,6 +123,45 @@ class LoadedBackground:
 
     manifest: BackgroundManifestItem
     response: BackgroundResponse
+    rel_prefix: str = ""
+
+
+def validate_character_pose_metrics(
+    *,
+    char_id: str,
+    pose_metrics: list[tuple[str, int, int, int | None]],
+) -> tuple[int, int]:
+    """Validate matching canvas dimensions, non-empty alpha, and foot-anchor tolerance."""
+    if not pose_metrics:
+        raise AssetLibraryError(f"Character '{char_id}' defines no poses.")
+
+    canvas_size: tuple[int, int] | None = None
+    foot_rows: list[tuple[str, int]] = []
+    for pose_name, width, height, lowest_row in pose_metrics:
+        if canvas_size is None:
+            canvas_size = (width, height)
+        elif (width, height) != canvas_size:
+            raise AssetLibraryError(
+                f"Character '{char_id}' pose '{pose_name}' size {width}x{height} "
+                f"does not match canvas size {canvas_size[0]}x{canvas_size[1]}."
+            )
+        if lowest_row is None:
+            raise AssetLibraryError(
+                f"Character '{char_id}' pose '{pose_name}' has no opaque pixels."
+            )
+        foot_rows.append((pose_name, lowest_row))
+
+    if canvas_size is None:
+        raise AssetLibraryError(f"Character '{char_id}' defines no poses.")
+    baseline_row = foot_rows[0][1]
+    for pose_name, row in foot_rows[1:]:
+        if abs(row - baseline_row) > FOOT_ANCHOR_TOLERANCE_PX:
+            raise AssetLibraryError(
+                f"Character '{char_id}' pose '{pose_name}' foot anchor row {row} "
+                f"differs from '{foot_rows[0][0]}' row {baseline_row} by more than "
+                f"{FOOT_ANCHOR_TOLERANCE_PX}px."
+            )
+    return canvas_size
 
 
 class AssetLibrary:
@@ -142,9 +182,39 @@ class AssetLibrary:
         return library
 
     def for_user(self, user_id: uuid.UUID) -> "AssetLibrary":
-        """Return a view of the asset library scoped to the given user."""
-        _ = user_id
-        return self
+        """Return an isolated view combining built-in assets with this user's custom assets."""
+        scoped = AssetLibrary(self.assets_dir)
+        scoped.characters = dict(self.characters)
+        scoped.backgrounds = dict(self.backgrounds)
+        scoped.sfx = self.sfx
+        scoped.music = self.music
+
+        rel_prefix = f"custom/{user_id}/"
+        custom_root = self.assets_dir / "custom" / str(user_id)
+        custom_chars_dir = custom_root / "characters"
+        if custom_chars_dir.is_dir():
+            for manifest_path in sorted(custom_chars_dir.glob("*/manifest.json")):
+                loaded = scoped._load_character_manifest(manifest_path, rel_prefix=rel_prefix)
+                if loaded.manifest.id in scoped.characters:
+                    raise AssetLibraryError(
+                        f"Duplicate custom character id: '{loaded.manifest.id}'"
+                    )
+                scoped.characters[loaded.manifest.id] = loaded
+
+        custom_bg_manifest = custom_root / "backgrounds" / "manifest.json"
+        if custom_bg_manifest.is_file():
+            for bg_loaded in scoped._load_background_manifest(
+                custom_bg_manifest,
+                rel_prefix=rel_prefix,
+                allow_empty=True,
+            ):
+                if bg_loaded.manifest.tag in scoped.backgrounds:
+                    raise AssetLibraryError(
+                        f"Duplicate custom background tag: '{bg_loaded.manifest.tag}'"
+                    )
+                scoped.backgrounds[bg_loaded.manifest.tag] = bg_loaded
+
+        return scoped
 
     def _load_all(self) -> None:
         if not self.assets_dir.is_dir():
@@ -174,99 +244,105 @@ class AssetLibrary:
             raise AssetLibraryError(f"No character manifests found under {chars_dir}")
 
         for manifest_path in manifest_paths:
-            folder_name = manifest_path.parent.name
-            raw_data = _load_json_file(manifest_path, f"character '{folder_name}'")
-            try:
-                manifest = CharacterManifest.model_validate(raw_data)
-            except ValidationError as exc:
-                raise AssetLibraryError(
-                    f"Invalid character manifest in '{folder_name}': {exc}"
-                ) from exc
-
-            if manifest.id in self.characters:
-                raise AssetLibraryError(f"Duplicate character id: '{manifest.id}'")
-            if manifest.id != folder_name:
-                raise AssetLibraryError(
-                    f"Character manifest id '{manifest.id}' must match folder '{folder_name}'."
-                )
-            if manifest.default_pose not in manifest.poses:
-                raise AssetLibraryError(
-                    f"Character '{manifest.id}' default_pose '{manifest.default_pose}' "
-                    "is not defined in poses."
-                )
-
-            canvas_size: tuple[int, int] | None = None
-            foot_rows: list[tuple[str, int]] = []
-            pose_urls: dict[str, str] = {}
-            expression_urls: dict[str, str] = {}
-
-            for pose_name, rel_file in manifest.poses.items():
-                rel_from_assets = f"characters/{folder_name}/{rel_file}"
-                file_path, posix_rel = self._resolve_existing_file(
-                    rel_from_assets, f"character '{manifest.id}' pose '{pose_name}'"
-                )
-                width, height, lowest_row = _validate_png_rgba(
-                    file_path, f"{manifest.id}.poses.{pose_name}"
-                )
-                if canvas_size is None:
-                    canvas_size = (width, height)
-                elif (width, height) != canvas_size:
-                    raise AssetLibraryError(
-                        f"Character '{manifest.id}' pose '{pose_name}' size {width}x{height} "
-                        f"does not match canvas size {canvas_size[0]}x{canvas_size[1]}."
-                    )
-                if lowest_row is None:
-                    raise AssetLibraryError(
-                        f"Character '{manifest.id}' pose '{pose_name}' has no opaque pixels."
-                    )
-                foot_rows.append((pose_name, lowest_row))
-                pose_urls[pose_name] = _media_url(posix_rel)
-
-            if canvas_size is None:
-                raise AssetLibraryError(f"Character '{manifest.id}' defines no poses.")
-            baseline_row = foot_rows[0][1]
-            for pose_name, row in foot_rows[1:]:
-                if abs(row - baseline_row) > FOOT_ANCHOR_TOLERANCE_PX:
-                    raise AssetLibraryError(
-                        f"Character '{manifest.id}' pose '{pose_name}' foot anchor row {row} "
-                        f"differs from '{foot_rows[0][0]}' row {baseline_row} by more than "
-                        f"{FOOT_ANCHOR_TOLERANCE_PX}px."
-                    )
-
-            for expr_name, rel_file in manifest.expressions.items():
-                rel_from_assets = f"characters/{folder_name}/{rel_file}"
-                file_path, posix_rel = self._resolve_existing_file(
-                    rel_from_assets, f"character '{manifest.id}' expression '{expr_name}'"
-                )
-                width, height, _ = _validate_png_rgba(
-                    file_path, f"{manifest.id}.expressions.{expr_name}"
-                )
-                if (width, height) != canvas_size:
-                    raise AssetLibraryError(
-                        f"Character '{manifest.id}' expression '{expr_name}' size "
-                        f"{width}x{height} does not match pose canvas size "
-                        f"{canvas_size[0]}x{canvas_size[1]}."
-                    )
-                expression_urls[expr_name] = _media_url(posix_rel)
-
-            mouth_open_url = self._validate_optional_overlay(
-                manifest.id, folder_name, "mouth_open", manifest.mouth_open, canvas_size
+            loaded = self._load_character_manifest(
+                manifest_path,
+                rel_prefix="",
+                existing_ids=self.characters,
             )
-            mouth_closed_url = self._validate_optional_overlay(
-                manifest.id, folder_name, "mouth_closed", manifest.mouth_closed, canvas_size
+            self.characters[loaded.manifest.id] = loaded
+
+    def _load_character_manifest(
+        self,
+        manifest_path: Path,
+        *,
+        rel_prefix: str = "",
+        existing_ids: dict[str, LoadedCharacter] | None = None,
+    ) -> LoadedCharacter:
+        folder_name = manifest_path.parent.name
+        raw_data = _load_json_file(manifest_path, f"character '{folder_name}'")
+        try:
+            manifest = CharacterManifest.model_validate(raw_data)
+        except ValidationError as exc:
+            raise AssetLibraryError(
+                f"Invalid character manifest in '{folder_name}': {exc}"
+            ) from exc
+
+        if existing_ids is not None and manifest.id in existing_ids:
+            raise AssetLibraryError(f"Duplicate character id: '{manifest.id}'")
+        if manifest.id != folder_name:
+            raise AssetLibraryError(
+                f"Character manifest id '{manifest.id}' must match folder '{folder_name}'."
+            )
+        if manifest.default_pose not in manifest.poses:
+            raise AssetLibraryError(
+                f"Character '{manifest.id}' default_pose '{manifest.default_pose}' "
+                "is not defined in poses."
             )
 
-            response = CharacterResponse(
-                id=manifest.id,
-                display_name=manifest.display_name,
-                voices=manifest.voices,
-                default_pose=manifest.default_pose,
-                poses=pose_urls,
-                expressions=expression_urls,
-                mouth_open=mouth_open_url,
-                mouth_closed=mouth_closed_url,
+        pose_metrics: list[tuple[str, int, int, int | None]] = []
+        pose_urls: dict[str, str] = {}
+        expression_urls: dict[str, str] = {}
+
+        for pose_name, rel_file in manifest.poses.items():
+            rel_from_assets = f"{rel_prefix}characters/{folder_name}/{rel_file}"
+            file_path, posix_rel = self._resolve_existing_file(
+                rel_from_assets, f"character '{manifest.id}' pose '{pose_name}'"
             )
-            self.characters[manifest.id] = LoadedCharacter(manifest=manifest, response=response)
+            width, height, lowest_row = _validate_png_rgba(
+                file_path, f"{manifest.id}.poses.{pose_name}"
+            )
+            pose_metrics.append((pose_name, width, height, lowest_row))
+            pose_urls[pose_name] = _media_url(posix_rel)
+
+        canvas_size = validate_character_pose_metrics(
+            char_id=manifest.id,
+            pose_metrics=pose_metrics,
+        )
+
+        for expr_name, rel_file in manifest.expressions.items():
+            rel_from_assets = f"{rel_prefix}characters/{folder_name}/{rel_file}"
+            file_path, posix_rel = self._resolve_existing_file(
+                rel_from_assets, f"character '{manifest.id}' expression '{expr_name}'"
+            )
+            width, height, _ = _validate_png_rgba(
+                file_path, f"{manifest.id}.expressions.{expr_name}"
+            )
+            if (width, height) != canvas_size:
+                raise AssetLibraryError(
+                    f"Character '{manifest.id}' expression '{expr_name}' size "
+                    f"{width}x{height} does not match pose canvas size "
+                    f"{canvas_size[0]}x{canvas_size[1]}."
+                )
+            expression_urls[expr_name] = _media_url(posix_rel)
+
+        mouth_open_url = self._validate_optional_overlay(
+            manifest.id,
+            folder_name,
+            "mouth_open",
+            manifest.mouth_open,
+            canvas_size,
+            rel_prefix=rel_prefix,
+        )
+        mouth_closed_url = self._validate_optional_overlay(
+            manifest.id,
+            folder_name,
+            "mouth_closed",
+            manifest.mouth_closed,
+            canvas_size,
+            rel_prefix=rel_prefix,
+        )
+
+        response = CharacterResponse(
+            id=manifest.id,
+            display_name=manifest.display_name,
+            voices=manifest.voices,
+            default_pose=manifest.default_pose,
+            poses=pose_urls,
+            expressions=expression_urls,
+            mouth_open=mouth_open_url,
+            mouth_closed=mouth_closed_url,
+        )
+        return LoadedCharacter(manifest=manifest, response=response, rel_prefix=rel_prefix)
 
     def _validate_optional_overlay(
         self,
@@ -275,10 +351,12 @@ class AssetLibrary:
         layer_name: str,
         rel_file: str | None,
         canvas_size: tuple[int, int],
+        *,
+        rel_prefix: str = "",
     ) -> str | None:
         if rel_file is None:
             return None
-        rel_from_assets = f"characters/{folder_name}/{rel_file}"
+        rel_from_assets = f"{rel_prefix}characters/{folder_name}/{rel_file}"
         file_path, posix_rel = self._resolve_existing_file(
             rel_from_assets, f"character '{char_id}' {layer_name}"
         )
@@ -292,10 +370,26 @@ class AssetLibrary:
 
     def _load_backgrounds(self) -> None:
         manifest_path = self.assets_dir / "backgrounds" / "manifest.json"
+        for loaded in self._load_background_manifest(
+            manifest_path, rel_prefix="", allow_empty=False
+        ):
+            if loaded.manifest.tag in self.backgrounds:
+                raise AssetLibraryError(f"Duplicate background tag: '{loaded.manifest.tag}'")
+            self.backgrounds[loaded.manifest.tag] = loaded
+
+    def _load_background_manifest(
+        self,
+        manifest_path: Path,
+        *,
+        rel_prefix: str = "",
+        allow_empty: bool = False,
+    ) -> list[LoadedBackground]:
         raw_list = _load_json_file(manifest_path, "backgrounds")
-        if not isinstance(raw_list, list) or not raw_list:
+        if not isinstance(raw_list, list) or (not raw_list and not allow_empty):
             raise AssetLibraryError("backgrounds/manifest.json must be a non-empty JSON list.")
 
+        seen_tags: set[str] = set()
+        loaded_items: list[LoadedBackground] = []
         for index, raw_item in enumerate(raw_list):
             try:
                 item = BackgroundManifestItem.model_validate(raw_item)
@@ -304,11 +398,12 @@ class AssetLibrary:
                     f"Invalid background entry at index {index}: {exc}"
                 ) from exc
 
-            if item.tag in self.backgrounds:
+            if item.tag in seen_tags:
                 raise AssetLibraryError(f"Duplicate background tag: '{item.tag}'")
+            seen_tags.add(item.tag)
 
             file_path, posix_rel = self._resolve_existing_file(
-                f"backgrounds/{item.file}", f"background '{item.tag}'"
+                f"{rel_prefix}backgrounds/{item.file}", f"background '{item.tag}'"
             )
             _validate_background_png(file_path, item.tag)
 
@@ -319,7 +414,10 @@ class AssetLibrary:
                 indoor_outdoor=item.indoor_outdoor,
                 url=_media_url(posix_rel),
             )
-            self.backgrounds[item.tag] = LoadedBackground(manifest=item, response=response)
+            loaded_items.append(
+                LoadedBackground(manifest=item, response=response, rel_prefix=rel_prefix)
+            )
+        return loaded_items
 
     def _load_sfx(self) -> None:
         manifest_path = self.assets_dir / "sfx" / "manifest.json"
@@ -407,10 +505,10 @@ class AssetLibrary:
 
     def get_background_asset_path(self, tag: str) -> str:
         """Return assets-relative forward-slash path for a validated background tag."""
-        item = self.get_background(tag)
-        if item is None:
+        loaded = self.backgrounds.get(tag)
+        if loaded is None:
             raise AssetLibraryError(f"Unknown background tag: '{tag}'.")
-        return f"backgrounds/{item.file}"
+        return f"{loaded.rel_prefix}backgrounds/{loaded.manifest.file}"
 
     def get_sfx_asset_path(self, tag: str) -> str:
         """Return assets-relative forward-slash path for a validated SFX tag."""
@@ -428,38 +526,39 @@ class AssetLibrary:
 
     def get_character_pose_asset_path(self, char_id: str, pose: str) -> str:
         """Return assets-relative forward-slash path for a validated character pose."""
-        manifest = self.get_character(char_id)
-        if manifest is None:
+        loaded = self.characters.get(char_id)
+        if loaded is None:
             raise AssetLibraryError(f"Unknown character id: '{char_id}'.")
-        rel_file = manifest.poses.get(pose)
+        rel_file = loaded.manifest.poses.get(pose)
         if rel_file is None:
             raise AssetLibraryError(f"Character '{char_id}' has no pose '{pose}'.")
-        return f"characters/{char_id}/{rel_file}"
+        return f"{loaded.rel_prefix}characters/{char_id}/{rel_file}"
 
     def get_character_expression_asset_path(self, char_id: str, expression: str) -> str:
         """Return assets-relative forward-slash path for a validated character expression."""
-        manifest = self.get_character(char_id)
-        if manifest is None:
+        loaded = self.characters.get(char_id)
+        if loaded is None:
             raise AssetLibraryError(f"Unknown character id: '{char_id}'.")
-        rel_file = manifest.expressions.get(expression)
+        rel_file = loaded.manifest.expressions.get(expression)
         if rel_file is None:
             raise AssetLibraryError(
                 f"Character '{char_id}' has no expression '{expression}'."
             )
-        return f"characters/{char_id}/{rel_file}"
+        return f"{loaded.rel_prefix}characters/{char_id}/{rel_file}"
 
     def get_character_mouth_asset_paths(self, char_id: str) -> tuple[str | None, str | None]:
         """Return (mouth_open, mouth_closed) assets-relative forward-slash paths."""
-        manifest = self.get_character(char_id)
-        if manifest is None:
+        loaded = self.characters.get(char_id)
+        if loaded is None:
             raise AssetLibraryError(f"Unknown character id: '{char_id}'.")
+        manifest = loaded.manifest
         open_path = (
-            f"characters/{char_id}/{manifest.mouth_open}"
+            f"{loaded.rel_prefix}characters/{char_id}/{manifest.mouth_open}"
             if manifest.mouth_open is not None
             else None
         )
         closed_path = (
-            f"characters/{char_id}/{manifest.mouth_closed}"
+            f"{loaded.rel_prefix}characters/{char_id}/{manifest.mouth_closed}"
             if manifest.mouth_closed is not None
             else None
         )
