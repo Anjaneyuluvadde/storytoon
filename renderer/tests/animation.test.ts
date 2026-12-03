@@ -166,6 +166,9 @@ test("fade opacity and music volume envelope align with pad boundaries", () => {
   assert.equal(getFadeBlackOpacity(total - 1, startPad, endPad, total), 1);
 
   assert.equal(getMusicVolumeAtFrame(0, startPad, endPad, total), 0);
-  assert.equal(getMusicVolumeAtFrame(50, startPad, endPad, total), ANIMATION_CONFIG.audio.musicVolume);
+  assert.equal(
+    getMusicVolumeAtFrame(50, startPad, endPad, total),
+    ANIMATION_CONFIG.audio.musicVolume,
+  );
   assert.equal(getMusicVolumeAtFrame(total - 1, startPad, endPad, total), 0);
 });

@@ -104,8 +104,7 @@ export function stageScenesAssets(
   }
 
   const stagingDir =
-    options.stagingDir ??
-    fs.mkdtempSync(path.join(os.tmpdir(), "storytoon-stage-"));
+    options.stagingDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "storytoon-stage-"));
   fs.mkdirSync(stagingDir, { recursive: true });
 
   const allStagedKeys: string[] = [];

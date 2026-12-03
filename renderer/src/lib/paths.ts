@@ -152,7 +152,10 @@ export function resolveOutputTargetPath(
   const outputRoot = fs.realpathSync(outputRootRaw);
   const absCandidate = path.resolve(repoRoot, rawPath);
 
-  if (!isWithinDirectory(absCandidate, outputRootRaw) && !isWithinDirectory(absCandidate, outputRoot)) {
+  if (
+    !isWithinDirectory(absCandidate, outputRootRaw) &&
+    !isWithinDirectory(absCandidate, outputRoot)
+  ) {
     throw new UnsafePathError(`Output path '${rawPath}' must be inside storage/output/.`);
   }
 
@@ -174,9 +177,7 @@ export function resolveRenderConcurrency(
   }
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new UnsafePathError(
-      `RENDER_CONCURRENCY must be an integer >= 1, got '${raw}'.`,
-    );
+    throw new UnsafePathError(`RENDER_CONCURRENCY must be an integer >= 1, got '${raw}'.`);
   }
   return Math.min(RENDER_SAFETY_LIMITS.maxConcurrency, parsed);
 }

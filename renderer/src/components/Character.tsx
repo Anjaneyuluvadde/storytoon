@@ -16,11 +16,7 @@ const SLOT_LEFT_PERCENT: Record<Position, string> = {
   right: "76%",
 };
 
-export const Character: React.FC<CharacterProps> = ({
-  character,
-  activeLine,
-  resolveAsset,
-}) => {
+export const Character: React.FC<CharacterProps> = ({ character, activeLine, resolveAsset }) => {
   const frame = useCurrentFrame();
   const { fps, height } = useVideoConfig();
   const uiScale = height / 1080;

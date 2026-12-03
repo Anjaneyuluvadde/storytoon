@@ -110,8 +110,7 @@ test("validateTimelineDocument rejects invalid version, frames, fps, contiguity,
   ]) {
     assert.throws(
       () => validateRelativeAssetKey(hostileKey, "test_key"),
-      (err: unknown) =>
-        err instanceof TimelineValidationError && err.message.includes(hostileKey),
+      (err: unknown) => err instanceof TimelineValidationError && err.message.includes(hostileKey),
     );
   }
 });
@@ -144,10 +143,7 @@ test("path resolvers constrain timelines, outputs, assets, and block escapes", (
       fs.realpathSync(okFixture),
     );
 
-    assert.throws(
-      () => resolveTimelineInputPath(tmpRoot, "outside/evil.json"),
-      UnsafePathError,
-    );
+    assert.throws(() => resolveTimelineInputPath(tmpRoot, "outside/evil.json"), UnsafePathError);
     assert.throws(
       () => resolveTimelineInputPath(tmpRoot, "storage/timelines/../../outside/evil.json"),
       UnsafePathError,
@@ -180,14 +176,8 @@ test("path resolvers constrain timelines, outputs, assets, and block escapes", (
     const audioKey = `audio/${"a".repeat(64)}.wav`;
     const audioFile = path.join(tmpRoot, "storage", "audio", `${"a".repeat(64)}.wav`);
     fs.writeFileSync(audioFile, "RIFF", "utf-8");
-    assert.equal(
-      resolveAssetSourcePath(tmpRoot, "backgrounds/a.png"),
-      fs.realpathSync(bgFile),
-    );
-    assert.equal(
-      resolveAssetSourcePath(tmpRoot, audioKey),
-      fs.realpathSync(audioFile),
-    );
+    assert.equal(resolveAssetSourcePath(tmpRoot, "backgrounds/a.png"), fs.realpathSync(bgFile));
+    assert.equal(resolveAssetSourcePath(tmpRoot, audioKey), fs.realpathSync(audioFile));
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

@@ -7,6 +7,9 @@
     "dev": "remotion studio src/index.ts",
     "build": "remotion bundle src/index.ts --out-dir dist",
     "test": "node --test --experimental-strip-types tests/*.test.ts",
+    "render:scene": "node --experimental-strip-types src/cli/render-scene.ts",
+    "render:still": "node --experimental-strip-types src/cli/render-still.ts",
+    "render:smoke": "node --experimental-strip-types src/cli/smoke.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests",
     "format:check": "prettier --config ../.prettierrc.json --check \"src/**/*.{ts,tsx}\" \"tests/**/*.ts\" eslint.config.mjs remotion.config.ts"

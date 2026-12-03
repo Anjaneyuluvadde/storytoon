@@ -127,8 +127,7 @@ test("stageScenesAssets fails clearly on missing asset and removes staging dir o
           forceMissingKey: "backgrounds/bg1.png",
         }),
       (err: unknown) =>
-        err instanceof TimelineValidationError &&
-        err.message.includes("backgrounds/bg1.png"),
+        err instanceof TimelineValidationError && err.message.includes("backgrounds/bg1.png"),
     );
     assert.equal(fs.existsSync(explicitStageDir), false);
   } finally {

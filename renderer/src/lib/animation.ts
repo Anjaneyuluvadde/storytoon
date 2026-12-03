@@ -100,7 +100,7 @@ export function getBreathingTransform(
 ): { scale: number; yOffsetPx: number } {
   const phaseOffset = (hashSeed(characterId) % 360) * (Math.PI / 180);
   const cycleFrames = Math.max(1, fps * config.cycleSeconds);
-  const angle = ((2 * Math.PI * frame) / cycleFrames) + phaseOffset;
+  const angle = (2 * Math.PI * frame) / cycleFrames + phaseOffset;
   const wave = Math.sin(angle);
   return {
     scale: 1 + config.scaleAmplitude * wave,
@@ -126,8 +126,7 @@ export function getMouthStateForFrame(
   frame: number,
   mouthSwapFrames = ANIMATION_CONFIG.talking.mouthSwapFrames,
 ): MouthState {
-  const hasMouthLayers =
-    character.mouth_open_path !== null && character.mouth_closed_path !== null;
+  const hasMouthLayers = character.mouth_open_path !== null && character.mouth_closed_path !== null;
   if (!hasMouthLayers) {
     return "none";
   }
@@ -178,8 +177,7 @@ export function getCharacterFrameState(
   }
 
   const localFrame = frame - activeLine.start_frame;
-  const bobAngle =
-    (2 * Math.PI * localFrame) / Math.max(1, config.talking.bobCycleFrames);
+  const bobAngle = (2 * Math.PI * localFrame) / Math.max(1, config.talking.bobCycleFrames);
   const bobY = -Math.abs(Math.sin(bobAngle)) * config.talking.bobAmplitudePx;
 
   return {
@@ -209,10 +207,15 @@ export function getFadeBlackOpacity(
     });
   }
   if (endPadFrames > 0 && frame >= fadeOutStart) {
-    return interpolate(frame, [fadeOutStart, Math.max(fadeOutStart + 1, sceneDurationFrames - 1)], [0, 1], {
-      extrapolateLeft: "clamp",
-      extrapolateRight: "clamp",
-    });
+    return interpolate(
+      frame,
+      [fadeOutStart, Math.max(fadeOutStart + 1, sceneDurationFrames - 1)],
+      [0, 1],
+      {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+      },
+    );
   }
   return 0;
 }
@@ -224,11 +227,6 @@ export function getMusicVolumeAtFrame(
   sceneDurationFrames: number,
   baseVolume = ANIMATION_CONFIG.audio.musicVolume,
 ): number {
-  const fadeBlack = getFadeBlackOpacity(
-    frame,
-    startPadFrames,
-    endPadFrames,
-    sceneDurationFrames,
-  );
+  const fadeBlack = getFadeBlackOpacity(frame, startPadFrames, endPadFrames, sceneDurationFrames);
   return Math.max(0, Math.min(1, baseVolume * (1 - fadeBlack)));
 }

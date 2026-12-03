@@ -48,6 +48,10 @@ Invoke-Step -Title "Backend: pytest" -WorkingDirectory (Join-Path $RepoRoot "bac
     & $BackendPython -m pytest -v
 }
 
+Invoke-Step -Title "Renderer: unit tests" -WorkingDirectory (Join-Path $RepoRoot "renderer") -Command {
+    npm test
+}
+
 Invoke-Step -Title "Renderer: typecheck" -WorkingDirectory (Join-Path $RepoRoot "renderer") -Command {
     npm run typecheck
 }

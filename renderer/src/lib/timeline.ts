@@ -83,7 +83,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function assertPositiveInt(value: unknown, field: string, min = 1): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < min) {
-    throw new TimelineValidationError(`${field} must be an integer >= ${min}, got ${String(value)}.`);
+    throw new TimelineValidationError(
+      `${field} must be an integer >= ${min}, got ${String(value)}.`,
+    );
   }
   return value;
 }
@@ -120,7 +122,9 @@ export function validateRelativeAssetKey(value: unknown, field: string): string 
     throw new TimelineValidationError(`${field} must not be a URL: '${key}'.`);
   }
   if (/^[A-Za-z]:/.test(key) || key.includes(":")) {
-    throw new TimelineValidationError(`${field} must not contain a drive letter or colon: '${key}'.`);
+    throw new TimelineValidationError(
+      `${field} must not contain a drive letter or colon: '${key}'.`,
+    );
   }
   const segments = key.split("/");
   for (const seg of segments) {
@@ -151,14 +155,8 @@ function validateCharacter(raw: unknown, sceneId: number, idx: number): Timeline
   const pose = assertNonEmptyString(raw.pose, `${prefix}.pose`);
   const expression = assertNonEmptyString(raw.expression, `${prefix}.expression`);
   const posePath = validateRelativeAssetKey(raw.pose_path, `${prefix}.pose_path`);
-  const expressionPath = validateRelativeAssetKey(
-    raw.expression_path,
-    `${prefix}.expression_path`,
-  );
-  const mouthOpenPath = validateOptionalAssetKey(
-    raw.mouth_open_path,
-    `${prefix}.mouth_open_path`,
-  );
+  const expressionPath = validateRelativeAssetKey(raw.expression_path, `${prefix}.expression_path`);
+  const mouthOpenPath = validateOptionalAssetKey(raw.mouth_open_path, `${prefix}.mouth_open_path`);
   const mouthClosedPath = validateOptionalAssetKey(
     raw.mouth_closed_path,
     `${prefix}.mouth_closed_path`,
@@ -191,9 +189,10 @@ function validateLine(
   if (!ALLOWED_EMOTIONS.has(emotion)) {
     throw new TimelineValidationError(`${prefix}.emotion invalid: '${emotion}'.`);
   }
-  const action = raw.action === null || raw.action === undefined
-    ? null
-    : assertNonEmptyString(raw.action, `${prefix}.action`);
+  const action =
+    raw.action === null || raw.action === undefined
+      ? null
+      : assertNonEmptyString(raw.action, `${prefix}.action`);
   const emotionExprPath = validateOptionalAssetKey(
     raw.emotion_expression_path,
     `${prefix}.emotion_expression_path`,
@@ -209,7 +208,11 @@ function validateLine(
       `${prefix}.audio_path must match audio/<64-hex>.wav, got '${audioPath}'.`,
     );
   }
-  if (typeof raw.duration_sec !== "number" || !Number.isFinite(raw.duration_sec) || raw.duration_sec <= 0) {
+  if (
+    typeof raw.duration_sec !== "number" ||
+    !Number.isFinite(raw.duration_sec) ||
+    raw.duration_sec <= 0
+  ) {
     throw new TimelineValidationError(`${prefix}.duration_sec must be > 0.`);
   }
 
@@ -264,7 +267,9 @@ export function validateTimelineDocument(raw: unknown): TimelineDocument {
   const totalFrames = assertPositiveInt(raw.total_frames, "total_frames", 1);
   const sourceHash = assertNonEmptyString(raw.source_hash, "source_hash");
   if (!SHA256_RE.test(sourceHash)) {
-    throw new TimelineValidationError(`source_hash must be 64-char hex SHA-256, got '${sourceHash}'.`);
+    throw new TimelineValidationError(
+      `source_hash must be 64-char hex SHA-256, got '${sourceHash}'.`,
+    );
   }
 
   if (!Array.isArray(raw.scenes) || raw.scenes.length === 0) {
@@ -283,7 +288,11 @@ export function validateTimelineDocument(raw: unknown): TimelineDocument {
     const id = assertPositiveInt(rawScene.id, `${prefix}.id`, 1);
     const startFrame = assertNonNegInt(rawScene.start_frame, `${prefix}.start_frame`);
     const endFrame = assertPositiveInt(rawScene.end_frame, `${prefix}.end_frame`, 1);
-    const durationFrames = assertPositiveInt(rawScene.duration_frames, `${prefix}.duration_frames`, 1);
+    const durationFrames = assertPositiveInt(
+      rawScene.duration_frames,
+      `${prefix}.duration_frames`,
+      1,
+    );
 
     if (endFrame <= startFrame) {
       throw new TimelineValidationError(

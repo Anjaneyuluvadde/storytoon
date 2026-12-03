@@ -13,15 +13,11 @@ export function ensureFontsLoaded(resolveAsset: AssetResolver): Promise<void> {
 
   loadedPromise = (async () => {
     const loads = ANIMATION_CONFIG.fonts.subsets.map(async (subset) => {
-      const face = new FontFace(
-        subset.family,
-        `url("${resolveAsset(subset.stagedKey)}")`,
-        {
-          weight: subset.weight,
-          style: subset.style,
-          unicodeRange: subset.unicodeRange,
-        },
-      );
+      const face = new FontFace(subset.family, `url("${resolveAsset(subset.stagedKey)}")`, {
+        weight: subset.weight,
+        style: subset.style,
+        unicodeRange: subset.unicodeRange,
+      });
       const loaded = await face.load();
       document.fonts.add(loaded);
     });

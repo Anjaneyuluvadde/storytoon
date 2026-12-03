@@ -52,10 +52,7 @@ export const AudioTrack: React.FC<AudioTrackProps> = ({
       {!noSfx
         ? scene.sfx.map((sfxKey, idx) => (
             <Sequence key={`${scene.id}-sfx-${idx}`} from={0}>
-              <Audio
-                src={resolveAsset(sfxKey)}
-                volume={ANIMATION_CONFIG.audio.sfxVolume}
-              />
+              <Audio src={resolveAsset(sfxKey)} volume={ANIMATION_CONFIG.audio.sfxVolume} />
             </Sequence>
           ))
         : null}

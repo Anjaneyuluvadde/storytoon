@@ -66,22 +66,25 @@ export function runChildWithTimeout(
     child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
 
-    const timer = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (child.pid !== undefined) {
-        killProcessTree(child.pid);
-      }
-      const stderrText = Buffer.concat(stderrChunks).toString("utf-8").trim();
-      reject(
-        new ChildProcessTimeoutError(
-          `Render child process timed out after ${options.timeoutMs}ms` +
-            (stderrText ? `: ${stderrText.slice(-300)}` : "."),
-        ),
-      );
-    }, Math.max(100, options.timeoutMs));
+    const timer = setTimeout(
+      () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        if (child.pid !== undefined) {
+          killProcessTree(child.pid);
+        }
+        const stderrText = Buffer.concat(stderrChunks).toString("utf-8").trim();
+        reject(
+          new ChildProcessTimeoutError(
+            `Render child process timed out after ${options.timeoutMs}ms` +
+              (stderrText ? `: ${stderrText.slice(-300)}` : "."),
+          ),
+        );
+      },
+      Math.max(100, options.timeoutMs),
+    );
 
     child.on("error", (err) => {
       if (settled) {

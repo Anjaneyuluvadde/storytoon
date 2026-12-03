@@ -1,10 +1,7 @@
 import React from "react";
 import { Composition, type CalculateMetadataFunction } from "remotion";
 import { EmptyComposition } from "./compositions/EmptyComposition.tsx";
-import {
-  SceneComposition,
-  type SceneCompositionProps,
-} from "./compositions/SceneComposition.tsx";
+import { SceneComposition, type SceneCompositionProps } from "./compositions/SceneComposition.tsx";
 import {
   getTimelineScene,
   resolveQualityDimensions,
@@ -50,9 +47,7 @@ const DEFAULT_TIMELINE: TimelineDocument = {
   ],
 };
 
-const calculateSceneMetadata: CalculateMetadataFunction<SceneCompositionProps> = ({
-  props,
-}) => {
+const calculateSceneMetadata: CalculateMetadataFunction<SceneCompositionProps> = ({ props }) => {
   const validated = validateTimelineDocument(props.timeline);
   const scene = getTimelineScene(validated, props.sceneId);
   const quality = props.quality ?? "draft";

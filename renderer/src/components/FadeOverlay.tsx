@@ -14,12 +14,7 @@ export const FadeOverlay: React.FC<FadeOverlayProps> = ({
   sceneDurationFrames,
 }) => {
   const frame = useCurrentFrame();
-  const opacity = getFadeBlackOpacity(
-    frame,
-    startPadFrames,
-    endPadFrames,
-    sceneDurationFrames,
-  );
+  const opacity = getFadeBlackOpacity(frame, startPadFrames, endPadFrames, sceneDurationFrames);
   if (opacity <= 0) {
     return null;
   }
