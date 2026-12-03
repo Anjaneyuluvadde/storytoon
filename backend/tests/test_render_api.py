@@ -368,3 +368,84 @@ def test_output_media_endpoint_safety_guards(tmp_path: Path) -> None:
             pass
         else:
             assert client.get(f"/media/storage/output/{symlink_name}").status_code == 400
+
+
+def test_render_failure_names_scene_and_resumes_cleanly(tmp_path: Path) -> None:
+    settings = _make_settings(tmp_path)
+    _init_db(settings)
+
+    should_fail = {"flag": True}
+
+    def flaky_popen(args: list[str], **kwargs: Any) -> _FakeProcess:
+        _ = kwargs
+        proj_idx = args.index("--project-id") + 1
+        proj_id = args[proj_idx]
+        scene_dir = settings.storage_dir / "scenes" / proj_id
+        scene_dir.mkdir(parents=True, exist_ok=True)
+        cached_scene_1 = scene_dir / f"{'1' * 64}.mp4"
+        cached_scene_1.write_bytes(b"CACHED_SCENE_1")
+
+        if should_fail["flag"]:
+            return _FakeProcess(
+                pid=61616,
+                lines=[json.dumps({"type": "progress", "scenesDone": 1, "scenesTotal": 2})],
+                returncode=1,
+                stderr_text="PROJECT_RENDER_ERROR: Scene 2 failed after retry: broken audio asset",
+            )
+
+        out_file = settings.storage_dir / "output" / f"{proj_id}_fedcba9876543210.mp4"
+        out_file.write_bytes(b"RESUMED_FINAL_MP4")
+        return _FakeProcess(
+            pid=61617,
+            lines=[
+                json.dumps({"type": "progress", "scenesDone": 1, "scenesTotal": 2}),
+                json.dumps({"type": "progress", "scenesDone": 2, "scenesTotal": 2}),
+                f"PROJECT_RENDER_OK project={proj_id} quality=draft "
+                f"out=storage/output/{out_file.name}",
+            ],
+            returncode=0,
+        )
+
+    app = create_app(settings)
+    app.state.llm_provider = _StubLLMProvider()
+    app.state.tts_provider = FakeTTSProvider(storage_dir=settings.storage_dir)
+    app.state.render_job_runner = LocalThreadJobRunner(
+        settings=settings,
+        session_factory=get_session_factory(settings),
+        popen_fn=flaky_popen,
+        kill_fn=lambda _pid: None,
+        process_inspector=lambda _pid: False,
+        orphan_finder=lambda _active: [],
+    )
+
+    with TestClient(app) as client:
+        project_id, _ = _prepare_voiced_timeline_project(client)
+
+        assert client.post(f"/projects/{project_id}/render", json={}).status_code == 202
+        failed_body: dict[str, Any] = {}
+        for _ in range(40):
+            failed_body = client.get(f"/projects/{project_id}/render").json()
+            if failed_body["state"] == "failed":
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("Expected failed render state.")
+
+        assert "Scene 2" in (failed_body["error"] or "")
+        assert failed_body["download_url"] is None
+        assert (settings.storage_dir / "scenes" / project_id / f"{'1' * 64}.mp4").is_file()
+
+        should_fail["flag"] = False
+        assert client.post(f"/projects/{project_id}/render", json={}).status_code == 202
+        done_body: dict[str, Any] = {}
+        for _ in range(40):
+            done_body = client.get(f"/projects/{project_id}/render").json()
+            if done_body["state"] == "done":
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError("Expected resumed render to reach done.")
+
+        assert done_body["scenes_done"] == 2
+        expected_url = f"/media/storage/output/{project_id}_fedcba9876543210.mp4"
+        assert done_body["download_url"] == expected_url

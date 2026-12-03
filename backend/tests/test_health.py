@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import ConfigurationError, Settings, load_settings
+from app.config import REPO_ROOT, ConfigurationError, Settings, load_settings
 from app.db import ping_database, resolve_database_url
 from app.health import probe_database, probe_redis
 from app.main import create_app
@@ -289,17 +289,74 @@ def test_settings_reject_invalid_fps() -> None:
 
 
 def test_settings_resolve_relative_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Relative asset and storage paths resolve cleanly to absolute paths."""
+    """Relative asset and storage paths resolve against REPO_ROOT regardless of cwd."""
     monkeypatch.chdir(tmp_path)
     settings = Settings(
         app_env="test",
         database_url="postgresql+psycopg://u:p@localhost:5432/db",
-        assets_dir=Path("assets"),
-        storage_dir=Path("storage"),
+        assets_dir=Path("./assets"),
+        storage_dir=Path("./storage"),
         _env_file=None,
     )
-    assert settings.assets_dir == (tmp_path / "assets").resolve()
-    assert settings.storage_dir == (tmp_path / "storage").resolve()
+    assert settings.assets_dir == (REPO_ROOT / "assets").resolve()
+    assert settings.storage_dir == (REPO_ROOT / "storage").resolve()
+    assert settings.render_cooldown_sec == 5.0
+
+
+def test_app_lifespan_starts_from_repo_root_and_backend_after_alembic_upgrade(
+    tmp_path: Path,
+) -> None:
+    """app.main lifespan starts cleanly from both REPO_ROOT and backend/ on a fresh migrated DB."""
+    backend_dir = REPO_ROOT / "backend"
+    storage_dir = tmp_path / "storage"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    db_url = f"sqlite:///{(storage_dir / 'lifespan_startup.db').as_posix()}"
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("ASSETS_DIR", "STORAGE_DIR", "DATABASE_URL")
+    }
+    env["APP_ENV"] = "test"
+    env["ASSETS_DIR"] = "./assets"
+    env["STORAGE_DIR"] = str(storage_dir)
+    env["DATABASE_URL"] = db_url
+    env["PYTHONPATH"] = str(backend_dir)
+
+    mig_res = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert mig_res.returncode == 0, f"Alembic upgrade failed: {mig_res.stderr}"
+
+    startup_code = (
+        "from fastapi.testclient import TestClient; "
+        "from app.main import app; "
+        "client_ctx = TestClient(app); "
+        "client = client_ctx.__enter__(); "
+        "h = client.get('/health'); "
+        "c = client.get('/characters'); "
+        "client_ctx.__exit__(None, None, None); "
+        "assert h.status_code == 200 and h.json()['database'] == 'ok', h.text; "
+        "assert c.status_code == 200 and len(c.json()) >= 2, c.text"
+    )
+    for workdir in (REPO_ROOT, backend_dir):
+        res = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", startup_code],
+            cwd=workdir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, (
+            f"App lifespan startup failed from {workdir}:\n"
+            f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
+        )
 
 
 def test_narrator_voice_config_per_provider_and_language(

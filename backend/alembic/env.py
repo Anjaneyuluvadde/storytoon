@@ -3,7 +3,7 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic import context
-from app.config import get_settings
+from app.config import REPO_ROOT, get_settings
 from app.db import Base, create_db_engine, resolve_database_url
 from app.models import project as _project_models  # noqa: F401
 
@@ -20,7 +20,15 @@ def _get_url_and_storage() -> tuple[str, Path]:
     override_url = config.get_main_option("sqlalchemy.url")
     raw_url = override_url if override_url else settings.database_url
     storage_opt = config.get_main_option("storytoon.storage_dir")
-    storage_dir = Path(storage_opt) if storage_opt else settings.storage_dir
+    if storage_opt:
+        candidate = Path(storage_opt)
+        storage_dir = (
+            candidate.resolve()
+            if candidate.is_absolute()
+            else (REPO_ROOT / candidate).resolve()
+        )
+    else:
+        storage_dir = settings.storage_dir
     return raw_url, storage_dir
 
 

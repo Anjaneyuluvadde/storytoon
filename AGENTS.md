@@ -46,3 +46,29 @@ DEFINITION OF DONE FOR EVERY PHASE
 - CONTEXT.md and README are updated
 - You end with a report: what changed, what was verified, what is risky,
   what you recommend next
+
+STANDING RULES (FOR THE REST OF THE BUILD)
+- Plans are pre-approved: for each phase, write the plan to
+  docs/plans/phase-N.md and proceed without waiting for approval unless a stop
+  condition below is hit.
+- Commit after every sub-step that passes its tests. Never commit .env, keys,
+  storage output, or databases.
+- No live API calls. No heavy renders. Real Remotion renders and long stress
+  tests are NOT run now; record them in docs/TEST_LATER.md with exact commands.
+  Cheap real checks (ffmpeg on tiny synthetic clips, unit tests, tsc, eslint,
+  alembic on temporary SQLite) ARE allowed.
+- During sub-steps run only: backend ruff, mypy, pytest; renderer unit tests,
+  tsc, eslint; frontend tsc, eslint, unit tests. Run the full npm run check
+  ONCE at the end of a phase.
+- Verify every new dependency version and every API against official docs for
+  the exact installed version. Pin exact versions, update lockfiles, run pip
+  check and npm ci.
+- Security first: owner checks on every project endpoint, validated input, no
+  path built from user text, no secrets in logs or responses.
+- STOP and report (do not guess) if: a test still fails after two fix attempts;
+  you are unsure about a security decision; something needs the user's account
+  or key; a change would alter the Scene JSON or timeline contract.
+- At the end of each phase: update CONTEXT.md, README.md,
+  docs/DEFERRED_CHECKS.md, and docs/TEST_LATER.md, run the full check, and
+  give a short report with raw outputs, risks, and the next step.
+- Keep the phase scope. Do not add features that are not listed.

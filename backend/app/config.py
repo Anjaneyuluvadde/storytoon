@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=(".env", str(REPO_ROOT / ".env")),
+        env_file=str(REPO_ROOT / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     max_render_workers: int = Field(default=1, ge=1)
     render_concurrency: int = Field(default=1, ge=1)
-    render_cooldown_sec: float = Field(default=0.0, ge=0.0, le=60.0)
+    render_cooldown_sec: float = Field(default=5.0, ge=0.0, le=60.0)
     scene_cache_max_mb: int = Field(default=2048, ge=16, le=65536)
     min_free_disk_mb: int = Field(default=1024, ge=64, le=1048576)
     output_retention_per_project: int = Field(default=5, ge=1, le=100)
@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     def _resolve_directory(cls, value: str | Path) -> Path:
         path = Path(value)
         if not path.is_absolute():
-            return (Path.cwd() / path).resolve()
+            return (REPO_ROOT / path).resolve()
         return path.resolve()
 
     @field_validator("max_render_workers", "render_concurrency")
@@ -203,7 +203,10 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
     """Load and validate settings, failing fast with a clear message on errors."""
     try:
         if env_file is not None:
-            return Settings(_env_file=env_file)
+            resolved_env = Path(env_file)
+            if not resolved_env.is_absolute():
+                resolved_env = (REPO_ROOT / resolved_env).resolve()
+            return Settings(_env_file=resolved_env)
         return Settings()
     except ValidationError as exc:
         fields: list[str] = []
