@@ -49,13 +49,16 @@ async function main(): Promise<void> {
   const rendererDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const entryPoint = path.join(rendererDir, "src", "index.ts");
 
+  const bundleStartedAt = Date.now();
   const bundleHandle = await prepareProjectBundle({
     repoRoot: job.repoRoot,
     entryPoint,
     scenes: [scene],
   });
+  const bundleSec = Number(((Date.now() - bundleStartedAt) / 1000).toFixed(2));
 
   try {
+    const renderStartedAt = Date.now();
     if (job.mode === "scene") {
       const info = await renderPreparedScene({
         serveUrl: bundleHandle.serveUrl,
@@ -70,7 +73,8 @@ async function main(): Promise<void> {
         concurrency: job.concurrency,
         timeoutInMilliseconds: job.timeoutMs,
       });
-      process.stdout.write(JSON.stringify(info) + "\n");
+      const renderSec = Number(((Date.now() - renderStartedAt) / 1000).toFixed(2));
+      process.stdout.write(JSON.stringify({ ...info, bundleSec, renderSec }) + "\n");
     } else {
       const info = await renderPreparedStill({
         serveUrl: bundleHandle.serveUrl,
@@ -83,7 +87,8 @@ async function main(): Promise<void> {
         watermark: job.watermark,
         timeoutInMilliseconds: job.timeoutMs,
       });
-      process.stdout.write(JSON.stringify(info) + "\n");
+      const renderSec = Number(((Date.now() - renderStartedAt) / 1000).toFixed(2));
+      process.stdout.write(JSON.stringify({ ...info, bundleSec, renderSec }) + "\n");
     }
   } finally {
     bundleHandle.cleanup();

@@ -145,13 +145,16 @@ async function main(): Promise<void> {
       width?: number;
       height?: number;
       fps?: number;
+      bundleSec?: number;
+      renderSec?: number;
     };
     const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(2);
     const relOut = path.relative(repoRoot, outputPath).split(path.sep).join("/");
     console.log(
       `RENDER_OK scene=${args.scene} quality=${args.quality} concurrency=${concurrency} ` +
         `size=${info.width ?? 0}x${info.height ?? 0} fps=${info.fps ?? parsedTimeline.fps} ` +
-        `frames=${info.durationInFrames ?? 0} out=${relOut} elapsed_sec=${elapsedSec}`,
+        `frames=${info.durationInFrames ?? 0} out=${relOut} elapsed_sec=${elapsedSec} ` +
+        `bundle_sec=${info.bundleSec ?? 0} render_sec=${info.renderSec ?? 0}`,
     );
   } finally {
     fs.rmSync(jobDir, { recursive: true, force: true });
