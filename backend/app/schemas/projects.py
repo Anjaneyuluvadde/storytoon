@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.timeline import TimelineDocument
+
 ProjectLanguage = Literal["auto", "hi", "en"]
 ProjectStatus = Literal["draft", "analyzing", "analyzed", "needs_review", "failed"]
 VoiceStatus = Literal["draft", "voicing", "voiced", "voice_failed"]
@@ -104,3 +106,13 @@ class ProjectResponse(BaseModel):
         if not self.audio_urls and self.scene_json is not None:
             self.audio_urls = build_audio_urls(self.scene_json)
         return self
+
+
+class TimelineResponse(BaseModel):
+    """API representation of a project's authoritative timeline and disk snapshot status."""
+
+    project_id: uuid.UUID
+    timeline: TimelineDocument
+    snapshot_path: str
+    is_stale: bool
+    error: str | None = None

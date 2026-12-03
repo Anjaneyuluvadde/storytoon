@@ -6,11 +6,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic.config import Config
+from fastapi.testclient import TestClient
 
+from alembic import command
 from app.config import REPO_ROOT, Settings
+from app.main import create_app
 from app.schemas.scene import SceneDocument
 from app.schemas.timeline import TimelineDocument
 from app.services.asset_library import AssetLibrary
+from app.services.llm import LLMApiError, LLMResponse
 from app.services.scene_validator import parse_scene_document
 from app.services.timeline import (
     TimelineValidationError,
@@ -20,6 +25,7 @@ from app.services.timeline import (
     timeline_snapshot_path,
     write_timeline_atomic,
 )
+from app.services.tts import FakeTTSProvider, TTSApiError, TTSLanguage, TTSResult
 from scripts.export_timeline_schema import SCHEMA_PATH, render_timeline_schema_json
 
 
@@ -467,3 +473,264 @@ def test_seeded_random_200_scenes_timeline_invariants(tmp_path: Path) -> None:
 
     assert timeline.total_frames == expected_global_start
     assert timeline.total_frames == sum(sc.duration_frames for sc in timeline.scenes)
+
+
+def _setup_timeline_api(
+    tmp_path: Path,
+    *,
+    scene_payload: dict[str, Any],
+    fps: int = 30,
+) -> tuple[TestClient, Settings]:
+    class _FakeLLM:
+        provider_name = "fake_llm"
+
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._raw = json.dumps(payload, ensure_ascii=False)
+
+        def generate(
+            self, system: str, user: str, max_tokens: int, timeout_sec: float
+        ) -> LLMResponse:
+            _ = (system, user, max_tokens, timeout_sec)
+            return LLMResponse(text=self._raw, input_tokens=10, output_tokens=20)
+
+    db_url = f"sqlite:///{(tmp_path / 'tl_api.db').as_posix()}"
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    cfg.set_main_option("storytoon.storage_dir", str(tmp_path))
+    command.upgrade(cfg, "head")
+
+    settings = Settings(
+        app_env="test",
+        database_url=db_url,
+        assets_dir=REPO_ROOT / "assets",
+        storage_dir=tmp_path,
+        video_fps=fps,
+        tts_provider="fake",
+        _env_file=None,
+    )
+    app = create_app(settings)
+    app.state.llm_provider = _FakeLLM(scene_payload)
+    app.state.tts_provider = FakeTTSProvider(storage_dir=tmp_path)
+    return TestClient(app), settings
+
+
+def _api_sample_scene_payload() -> dict[str, Any]:
+    return {
+        "title": "Timeline API Sample",
+        "scenes": [
+            {
+                "id": 1,
+                "background": "village_road_day",
+                "time_of_day": "day",
+                "camera": "slow_zoom_in",
+                "music": "light_village",
+                "sfx": ["birds"],
+                "characters": [
+                    {
+                        "id": "ramu",
+                        "position": "left",
+                        "pose": "standing",
+                        "expression": "happy",
+                    },
+                    {
+                        "id": "sita",
+                        "position": "right",
+                        "pose": "back_view",
+                        "expression": "neutral",
+                    },
+                ],
+                "dialogue": [
+                    {
+                        "speaker": "ramu",
+                        "text": "सुप्रभात सीता!",
+                        "emotion": "happy",
+                        "action": "pointing",
+                    },
+                    {
+                        "speaker": "sita",
+                        "text": "हाँ रामू, चलो!",
+                        "emotion": "happy",
+                    },
+                ],
+            }
+        ],
+    }
+
+
+def _assert_timeline_invariant(project_data: dict[str, Any]) -> None:
+    """Assert timeline_json exists only when voice_status == 'voiced'."""
+    if project_data["timeline_json"] is not None:
+        assert project_data["voice_status"] == "voiced"
+
+
+def test_timeline_endpoints_happy_path_404_stale_and_snapshot_mismatch(
+    tmp_path: Path,
+) -> None:
+    """POST/GET /projects/{id}/timeline handle 404, relative keys, FPS stale, and hash mismatch."""
+    client, settings = _setup_timeline_api(tmp_path, scene_payload=_api_sample_scene_payload())
+    with client:
+        created = client.post(
+            "/projects",
+            json={
+                "title": "Timeline API",
+                "script": "Ramu and Sita greet each other.",
+                "selected_characters": ["ramu", "sita"],
+                "language": "hi",
+            },
+        ).json()
+        pid = created["id"]
+
+        assert client.get(f"/projects/{pid}/timeline").status_code == 404
+        assert client.post(f"/projects/{pid}/timeline").status_code == 422
+        assert client.post(f"/projects/{pid}/analyze").status_code == 200
+        assert client.post(f"/projects/{pid}/timeline").status_code == 422
+        assert client.post(f"/projects/{pid}/voice").status_code == 200
+
+        built = client.post(f"/projects/{pid}/timeline")
+        assert built.status_code == 200
+        bdata = built.json()
+        assert bdata["is_stale"] is False
+        assert bdata["error"] is None
+        assert bdata["snapshot_path"] == f"timelines/{pid}.json"
+        assert bdata["timeline"]["fps"] == 30
+        assert bdata["timeline"]["total_frames"] > 0
+
+        snapshot_file = timeline_snapshot_path(tmp_path, uuid.UUID(pid))
+        assert snapshot_file.is_file()
+
+        fetched = client.get(f"/projects/{pid}/timeline")
+        assert fetched.status_code == 200
+        assert fetched.json()["is_stale"] is False
+        assert fetched.json()["error"] is None
+
+        # Changing VIDEO_FPS marks the timeline stale
+        client.app.state.settings = Settings(  # type: ignore[attr-defined]
+            app_env="test",
+            database_url=settings.database_url,
+            assets_dir=settings.assets_dir,
+            storage_dir=settings.storage_dir,
+            video_fps=24,
+            tts_provider="fake",
+            _env_file=None,
+        )
+        stale_resp = client.get(f"/projects/{pid}/timeline")
+        assert stale_resp.status_code == 200
+        assert stale_resp.json()["is_stale"] is True
+        assert stale_resp.json()["error"] is None
+
+        # Restore 30fps and tamper with snapshot on disk -> error reports hash mismatch
+        client.app.state.settings = settings  # type: ignore[attr-defined]
+        disk_obj = json.loads(snapshot_file.read_text(encoding="utf-8"))
+        disk_obj["total_frames"] = disk_obj["total_frames"] + 1
+        disk_obj["scenes"][0]["duration_frames"] += 1
+        disk_obj["scenes"][0]["end_frame"] += 1
+        snapshot_file.write_text(json.dumps(disk_obj), encoding="utf-8")
+
+        mismatch_resp = client.get(f"/projects/{pid}/timeline")
+        assert mismatch_resp.status_code == 200
+        mdata = mismatch_resp.json()
+        assert mdata["is_stale"] is False
+        assert mdata["error"] is not None
+        assert "hash does not match" in mdata["error"]
+
+        # Deleting snapshot reports missing snapshot error while returning DB timeline
+        snapshot_file.unlink()
+        missing_snap = client.get(f"/projects/{pid}/timeline")
+        assert missing_snap.status_code == 200
+        assert missing_snap.json()["error"] is not None
+        assert "missing" in missing_snap.json()["error"]
+
+
+def test_timeline_invariant_across_lifecycle(tmp_path: Path) -> None:
+    """timeline_json exists only when voice_status == 'voiced' across all mutations."""
+
+    class _FailLine2TTS:
+        provider_name = "fake"
+        model_name = "fail-line2-v1"
+        output_format = "wav_44100_mono_pcm"
+
+        def __init__(self, storage_dir: Path) -> None:
+            self._inner = FakeTTSProvider(storage_dir=storage_dir)
+            self.fail_on_call: int | None = None
+            self.calls = 0
+
+        def synthesize(self, text: str, voice: str, language: TTSLanguage) -> TTSResult:
+            self.calls += 1
+            if self.fail_on_call is not None and self.calls == self.fail_on_call:
+                raise TTSApiError("line 2 outage")
+            return self._inner.synthesize(text, voice, language)
+
+    class _FailLLM:
+        provider_name = "fail_llm"
+
+        def generate(
+            self, system: str, user: str, max_tokens: int, timeout_sec: float
+        ) -> LLMResponse:
+            _ = (system, user, max_tokens, timeout_sec)
+            raise LLMApiError("llm outage")
+
+    client, _ = _setup_timeline_api(tmp_path, scene_payload=_api_sample_scene_payload())
+    tts = _FailLine2TTS(tmp_path)
+    client.app.state.tts_provider = tts  # type: ignore[attr-defined]
+
+    with client:
+        draft = client.post(
+            "/projects",
+            json={
+                "title": "Timeline Invariant",
+                "script": "Ramu and Sita speak.",
+                "selected_characters": ["ramu", "sita"],
+            },
+        ).json()
+        pid = draft["id"]
+        _assert_timeline_invariant(draft)
+
+        analyzed = client.post(f"/projects/{pid}/analyze").json()
+        assert analyzed["timeline_json"] is None
+        _assert_timeline_invariant(analyzed)
+
+        voiced = client.post(f"/projects/{pid}/voice").json()
+        assert voiced["voice_status"] == "voiced"
+        assert voiced["timeline_json"] is None
+        _assert_timeline_invariant(voiced)
+
+        assert client.post(f"/projects/{pid}/timeline").status_code == 200
+        with_tl = client.get(f"/projects/{pid}").json()
+        assert with_tl["timeline_json"] is not None
+        _assert_timeline_invariant(with_tl)
+
+        # Failed re-analysis preserves old consistent voiced + timeline_json
+        good_llm = client.app.state.llm_provider  # type: ignore[attr-defined]
+        client.app.state.llm_provider = _FailLLM()  # type: ignore[attr-defined]
+        assert client.post(f"/projects/{pid}/analyze").status_code == 502
+        after_fail_analyze = client.get(f"/projects/{pid}").json()
+        assert after_fail_analyze["voice_status"] == "voiced"
+        assert after_fail_analyze["timeline_json"] == with_tl["timeline_json"]
+        _assert_timeline_invariant(after_fail_analyze)
+
+        # Restore good LLM; successful re-analysis clears voice_status and timeline_json together
+        client.app.state.llm_provider = good_llm  # type: ignore[attr-defined]
+        reanalyzed = client.post(f"/projects/{pid}/analyze").json()
+        assert reanalyzed["voice_status"] is None
+        assert reanalyzed["timeline_json"] is None
+        _assert_timeline_invariant(reanalyzed)
+
+        # Re-voice + build timeline, then re-voice with failure clears timeline_json atomically
+        assert client.post(f"/projects/{pid}/voice").status_code == 200
+        assert client.post(f"/projects/{pid}/timeline").status_code == 200
+        tts.calls = 0
+        tts.fail_on_call = 2
+        assert client.post(f"/projects/{pid}/voice").status_code == 502
+        after_voice_fail = client.get(f"/projects/{pid}").json()
+        assert after_voice_fail["voice_status"] == "voice_failed"
+        assert after_voice_fail["timeline_json"] is None
+        _assert_timeline_invariant(after_voice_fail)
+
+        # Resume voicing succeeds and still keeps timeline_json cleared until rebuilt
+        tts.fail_on_call = None
+        resumed = client.post(f"/projects/{pid}/voice").json()
+        assert resumed["voice_status"] == "voiced"
+        assert resumed["timeline_json"] is None
+        _assert_timeline_invariant(resumed)

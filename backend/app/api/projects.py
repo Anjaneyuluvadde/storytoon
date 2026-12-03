@@ -1,3 +1,4 @@
+import json
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -14,8 +15,10 @@ from app.schemas.projects import (
     ProjectCreate,
     ProjectLanguage,
     ProjectResponse,
+    TimelineResponse,
     VoiceProjectRequest,
 )
+from app.schemas.timeline import TimelineDocument
 from app.services.analyzer import (
     AnalyzerApiError,
     AnalyzerConfigError,
@@ -24,6 +27,16 @@ from app.services.analyzer import (
     redact_secret,
 )
 from app.services.asset_library import AssetLibrary
+from app.services.scene_validator import parse_scene_document
+from app.services.timeline import (
+    TimelineValidationError,
+    build_timeline,
+    canonical_json_sha256,
+    compute_timeline_source_hash,
+    timeline_snapshot_path,
+    timeline_snapshot_rel_key,
+    write_timeline_atomic,
+)
 from app.services.tts import TTSApiError, TTSAudioError, TTSConfigError, TTSError
 from app.services.voicer import (
     VoicingLineError,
@@ -185,6 +198,7 @@ def analyze_project(
     project.warnings = result.warnings
     project.status = result.status
     project.voice_status = None
+    project.timeline_json = None
     project.error_message = None
     project.updated_at = utc_now()
     db.commit()
@@ -246,7 +260,12 @@ def voice_project(
                 Project.updated_at <= stale_cutoff,
             ),
         )
-        .values(voice_status="voicing", error_message=None, updated_at=now)
+        .values(
+            voice_status="voicing",
+            timeline_json=None,
+            error_message=None,
+            updated_at=now,
+        )
     )
     claim_result = cast(CursorResult[Any], db.execute(claim_stmt))
     if claim_result.rowcount == 0:
@@ -272,6 +291,7 @@ def voice_project(
     except TTSConfigError as exc:
         safe_msg = redact_secret(str(exc), secret_list)
         project.voice_status = "voice_failed"
+        project.timeline_json = None
         project.error_message = safe_msg
         project.updated_at = utc_now()
         db.commit()
@@ -279,6 +299,7 @@ def voice_project(
     except VoicingPreconditionError as exc:
         safe_msg = redact_secret(str(exc), secret_list)
         project.voice_status = "voice_failed"
+        project.timeline_json = None
         project.error_message = safe_msg
         project.updated_at = utc_now()
         db.commit()
@@ -287,6 +308,7 @@ def voice_project(
         safe_msg = redact_secret(str(exc), secret_list)
         project.scene_json = exc.updated_scene_json
         project.voice_status = "voice_failed"
+        project.timeline_json = None
         project.error_message = safe_msg
         project.updated_at = utc_now()
         db.commit()
@@ -300,6 +322,7 @@ def voice_project(
         raise HTTPException(status_code=500, detail=safe_msg) from exc
     except Exception as exc:
         project.voice_status = "voice_failed"
+        project.timeline_json = None
         project.error_message = "Project voicing failed unexpectedly."
         project.updated_at = utc_now()
         db.commit()
@@ -309,8 +332,132 @@ def voice_project(
 
     project.scene_json = voicing_result.document.model_dump(mode="json")
     project.voice_status = "voiced"
+    project.timeline_json = None
     project.error_message = None
     project.updated_at = utc_now()
     db.commit()
     db.refresh(project)
     return ProjectResponse.model_validate(project)
+
+
+@router.post("/{project_id}/timeline", response_model=TimelineResponse)
+def build_project_timeline(
+    project_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(_get_db),
+) -> TimelineResponse:
+    """Build frame-exact timeline.json from voiced scene_json, persist to DB, and snapshot."""
+    settings = _get_settings(request)
+    library = _get_library(request)
+
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    if project.voice_status != "voiced":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Project must have voice_status='voiced' before building timeline "
+                f"(current voice_status: {project.voice_status})."
+            ),
+        )
+    if project.scene_json is None:
+        raise HTTPException(status_code=422, detail="Project has no scene_json.")
+
+    scene_doc, parse_errors = parse_scene_document(project.scene_json)
+    if parse_errors or scene_doc is None:
+        joined = "; ".join(parse_errors[:5]) or "Invalid scene_json."
+        raise HTTPException(status_code=422, detail=f"Invalid scene_json: {joined}")
+
+    try:
+        timeline = build_timeline(
+            scene_doc,
+            library,
+            settings,
+            voice_status=project.voice_status,
+        )
+    except TimelineValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    write_timeline_atomic(timeline, project.id, settings.storage_dir)
+    project.timeline_json = timeline.model_dump(mode="json")
+    project.updated_at = utc_now()
+    db.commit()
+
+    return TimelineResponse(
+        project_id=project.id,
+        timeline=timeline,
+        snapshot_path=timeline_snapshot_rel_key(project.id),
+        is_stale=False,
+        error=None,
+    )
+
+
+@router.get("/{project_id}/timeline", response_model=TimelineResponse)
+def get_project_timeline(
+    project_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(_get_db),
+) -> TimelineResponse:
+    """Return authoritative DB timeline_json with staleness and disk-snapshot hash checks."""
+    settings = _get_settings(request)
+    library = _get_library(request)
+
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    if project.timeline_json is None:
+        raise HTTPException(status_code=404, detail="Project has no timeline yet.")
+
+    timeline = TimelineDocument.model_validate(project.timeline_json)
+    is_stale = project.voice_status != "voiced" or project.scene_json is None
+    if not is_stale and project.scene_json is not None:
+        scene_doc, parse_errors = parse_scene_document(project.scene_json)
+        if parse_errors or scene_doc is None:
+            is_stale = True
+        else:
+            current_hash = compute_timeline_source_hash(scene_doc, library, settings)
+            is_stale = current_hash != timeline.source_hash
+
+    snapshot_rel = timeline_snapshot_rel_key(project.id)
+    snapshot_error: str | None = None
+    try:
+        snapshot_file = timeline_snapshot_path(settings.storage_dir, project.id)
+    except TimelineValidationError as exc:
+        snapshot_error = str(exc)
+    else:
+        db_canonical_hash = canonical_json_sha256(timeline.model_dump(mode="json"))
+        if not snapshot_file.is_file():
+            snapshot_error = (
+                f"Timeline snapshot on disk ({snapshot_rel}) is missing; "
+                "rebuild with POST /projects/{id}/timeline."
+            )
+        else:
+            try:
+                disk_payload = json.loads(snapshot_file.read_text(encoding="utf-8"))
+                disk_doc = TimelineDocument.model_validate(disk_payload)
+                disk_canonical_hash = canonical_json_sha256(disk_doc.model_dump(mode="json"))
+            except Exception:
+                snapshot_error = (
+                    f"Timeline snapshot on disk ({snapshot_rel}) is invalid or corrupt; "
+                    "rebuild with POST /projects/{id}/timeline."
+                )
+            else:
+                if (
+                    disk_canonical_hash != db_canonical_hash
+                    or disk_doc.source_hash != timeline.source_hash
+                ):
+                    snapshot_error = (
+                        f"Timeline snapshot on disk ({snapshot_rel}) hash does not match "
+                        "authoritative database timeline_json; rebuild with "
+                        "POST /projects/{id}/timeline."
+                    )
+
+    return TimelineResponse(
+        project_id=project.id,
+        timeline=timeline,
+        snapshot_path=snapshot_rel,
+        is_stale=is_stale,
+        error=snapshot_error,
+    )
