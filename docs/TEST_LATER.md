@@ -1,0 +1,136 @@
+# Heavy Renders & Stress Tests (`TEST_LATER`)
+
+These real Remotion renders and long multi-scene stress tests are deferred so sub-step verification stays fast and thermal/laptop-safe. Run them from the repository root when ready, one heavy job at a time (`MAX_RENDER_WORKERS=1`, `RENDER_CONCURRENCY=1`, `RENDER_COOLDOWN_SEC=5`).
+
+---
+
+## 1. Real 2-Scene Hindi Sample Render (Draft)
+
+Generate `storage/timelines/hindi_sample.json` from the offline sample pipeline, render it end-to-end, and inspect the output:
+
+```powershell
+backend\.venv\Scripts\python.exe -c "import subprocess, pathlib; out = subprocess.check_output(['backend/.venv/Scripts/python.exe', 'backend/scripts/timeline_sample.py'], text=True, encoding='utf-8'); pathlib.Path('storage/timelines/hindi_sample.json').write_text(out.split('TIMELINE_JSON:\n', 1)[1], encoding='utf-8')"
+
+npm --prefix renderer run render:project -- --timeline storage/timelines/hindi_sample.json --out storage/output/hindi_sample_draft.mp4 --project-id hindi_sample --quality draft --subtitles --watermark
+
+ffprobe -v error -show_format -show_streams -count_frames storage/output/hindi_sample_draft.mp4
+```
+
+**What to look for:**
+- `PROJECT_RENDER_OK ... size=854x480 fps=30 frames=<timeline.total_frames> scenes=2 ... audio_kbps=192`
+- Two clips created in `storage/scenes/hindi_sample/<sha256>.mp4`
+- `ffprobe`:
+  - Video stream: `codec_name=h264`, `pix_fmt=yuv420p`, `color_range=tv`, `color_space=bt709`, `r_frame_rate=30/1`, `avg_frame_rate=30/1`, `nb_read_frames == timeline.total_frames`, `start_time=0.000000`
+  - Audio stream: `codec_name=aac`, `sample_rate=48000`, `channels=2`, `|audio_duration - video_duration| <= 0.0333s` (within 1 frame)
+
+---
+
+## 2. Edit-One-Scene Re-Render (Cache Hit Verification)
+
+Edit Scene 2's dialogue text, re-voice with `FakeTTSProvider`, rebuild `storage/timelines/hindi_sample_edited.json`, and re-render with the same `--project-id hindi_sample`:
+
+```powershell
+$env:PYTHONPATH="backend"; @'
+import json, pathlib, sys
+sys.path.insert(0, "backend")
+from app.config import REPO_ROOT, Settings
+from app.services.analyzer import analyze_script
+from app.services.asset_library import AssetLibrary
+from app.services.timeline import build_timeline
+from app.services.tts import FakeTTSProvider
+from app.services.voicer import voice_project_scenes
+from scripts.evaluate_analyzer import _MockLLMProvider
+
+library = AssetLibrary.load(REPO_ROOT / "assets")
+settings = Settings(app_env="test", database_url="sqlite:///./storage/dev.db", tts_provider="fake", _env_file=None)
+script_text = (REPO_ROOT / "samples" / "hindi_noodle_cart.txt").read_text(encoding="utf-8")
+analyzed = analyze_script(script=script_text, selected_characters=["ramu", "sita"], language="hi", library=library, settings=settings, provider=_MockLLMProvider())
+doc_dict = analyzed.document.model_dump(mode="json")
+doc_dict["scenes"][1]["dialogue"][0]["text"] = "सीता ने मुस्कुराकर गरम चाय का कप आगे बढ़ाया।"
+voiced = voice_project_scenes(scene_json=doc_dict, project_language="hi", library=library, settings=settings, provider=FakeTTSProvider(storage_dir=settings.storage_dir), project_id="sample_edited")
+tl = build_timeline(voiced.document, library, settings, voice_status="voiced")
+pathlib.Path("storage/timelines/hindi_sample_edited.json").write_text(json.dumps(tl.model_dump(mode="json"), ensure_ascii=False, indent=2), encoding="utf-8")
+'@ | backend\.venv\Scripts\python.exe -
+
+npm --prefix renderer run render:project -- --timeline storage/timelines/hindi_sample_edited.json --out storage/output/hindi_sample_edited_draft.mp4 --project-id hindi_sample --quality draft --subtitles --watermark
+```
+
+**What to look for:**
+- Log prints `CACHE_HIT scene=1` and `CACHE_MISS scene=2`
+- `BUNDLE_READY scenes=1` (only Scene 2 re-rendered)
+- Summary line ends with `cached=1 rendered=1`
+
+---
+
+## 3. Staged Stress Tests (12, 30, and 60 Scenes at ~2 s/scene)
+
+Run **12 scenes first** and inspect laptop thermals/timings before running **30** and **60** scenes. Set `$env:STRESS_SCENES` to `12`, then `30`, then `60`:
+
+```powershell
+$env:STRESS_SCENES="12"
+$env:PYTHONPATH="backend"; @'
+import json, os, pathlib, sys
+sys.path.insert(0, "backend")
+from app.config import REPO_ROOT, Settings
+from app.schemas.scene import SceneDocument
+from app.services.asset_library import AssetLibrary
+from app.services.timeline import build_timeline
+from app.services.tts import FakeTTSProvider
+from app.services.voicer import voice_project_scenes
+
+n = int(os.environ["STRESS_SCENES"])
+library = AssetLibrary.load(REPO_ROOT / "assets")
+settings = Settings(app_env="test", database_url="sqlite:///./storage/dev.db", tts_provider="fake", _env_file=None)
+scenes = []
+for i in range(1, n + 1):
+    speaker = "ramu" if i % 2 == 1 else "sita"
+    scenes.append({
+        "id": i,
+        "background": "village_road_day" if i % 2 == 1 else "shop_interior",
+        "time_of_day": "day" if i % 2 == 1 else "indoor",
+        "camera": "static",
+        "music": "light_village",
+        "sfx": [],
+        "characters": [
+            {"id": "ramu", "position": "left", "pose": "standing", "expression": "happy"},
+            {"id": "sita", "position": "right", "pose": "standing", "expression": "neutral"},
+        ],
+        "dialogue": [{"speaker": speaker, "text": f"Scene {i} line check.", "emotion": "neutral", "action": None}],
+    })
+doc = SceneDocument.model_validate({"title": f"Stress {n}", "scenes": scenes})
+voiced = voice_project_scenes(scene_json=doc.model_dump(mode="json"), project_language="en", library=library, settings=settings, provider=FakeTTSProvider(storage_dir=settings.storage_dir), project_id=f"stress_{n}")
+tl = build_timeline(voiced.document, library, settings, voice_status="voiced")
+out_tl = pathlib.Path(f"storage/timelines/stress_{n}.json")
+out_tl.write_text(json.dumps(tl.model_dump(mode="json"), ensure_ascii=False, indent=2), encoding="utf-8")
+print(f"Wrote {out_tl} scenes={len(tl.scenes)} total_frames={tl.total_frames}")
+'@ | backend\.venv\Scripts\python.exe -
+
+npm --prefix renderer run render:project -- --timeline "storage/timelines/stress_$env:STRESS_SCENES.json" --out "storage/output/stress_$($env:STRESS_SCENES)_draft.mp4" --project-id "stress_$env:STRESS_SCENES" --quality draft --concurrency 1 --cooldown-sec 5
+```
+
+Then run sync & leak verification on `storage/output/stress_<N>_draft.mp4`:
+
+```powershell
+$N = $env:STRESS_SCENES
+$OUT = "storage/output/stress_$($N)_draft.mp4"
+
+# 1) Frame count, pixel format, color space, A/V duration, audio bitrate
+ffprobe -v error -show_format -show_streams -count_frames $OUT
+
+# 2) Constant frame rate (uniform packet PTS spacing)
+backend\.venv\Scripts\python.exe -c "import json, subprocess; pkts=json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_entries','packet=pts_time','-of','json','$OUT'], text=True))['packets']; pts=[float(p['pts_time']) for p in pkts]; diffs={round(pts[i]-pts[i-1],6) for i in range(1,len(pts))}; print('count=',len(pts),'first=',pts[0],'unique_diffs=',sorted(diffs))"
+
+# 3) Silence/line-onset alignment (start, middle, end vs timeline start_frame + 15)
+ffmpeg -v info -i $OUT -af silencedetect=noise=-35dB:d=0.3 -f null -
+
+# 4) Leftover temp/process check
+Get-ChildItem $env:TEMP -Force | Where-Object { $_.Name -like 'storytoon-*' -or $_.Name -like 'remotion*' }
+Get-Process -Name python,ffmpeg,ffprobe,chrome-headless-shell -ErrorAction SilentlyContinue
+```
+
+**What to look for in 12 / 30 / 60-scene runs:**
+- Record total elapsed seconds, seconds per scene, and effective fps at each stage (`12`, `30`, `60`)
+- `nb_read_frames == timeline.total_frames`, `unique_diffs` strictly around `0.033333`–`0.033334` (`30 fps`, zero dropped/duplicated frames)
+- `|audio_duration - video_duration| <= 0.0333s`
+- `silencedetect` line onsets near scene 1 (start), scene `N/2` (middle), and scene `N` (end) match `(scene.start_frame + line.start_frame) / 30` within `<= 1 frame` (`0.0333s`)
+- Zero leftover `%TEMP%\storytoon-*` / `remotion*` directories and zero orphaned `chrome-headless-shell` / `ffmpeg` / `node` render processes

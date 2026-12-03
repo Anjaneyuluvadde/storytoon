@@ -31,6 +31,8 @@ StoryToon/
   docs/
     BUILD_NOTES.md
     DEFERRED_CHECKS.md
+    TEST_LATER.md
+    plans/
     scene.schema.json
     timeline.schema.json
   backend/
@@ -48,7 +50,7 @@ StoryToon/
     english_evening_tea.txt
   renderer/
     src/ (index.ts, Root.tsx, config/animation.ts, compositions/, components/, lib/, cli/)
-    tests/ (timeline.test.ts, animation.test.ts, staging.test.ts, process.test.ts)
+    tests/ (timeline.test.ts, animation.test.ts, staging.test.ts, process.test.ts, render_pipeline.test.ts)
     package.json
     package-lock.json
     tsconfig.json
@@ -174,3 +176,17 @@ StoryToon/
   - `publicDir` is passed to `@remotion/bundler`'s `bundle()` (not `renderMedia()`), and both temp staging and bundle output dirs are cleaned up on success and failure.
   - Draft `854x480` dimensions are set directly in `calculateMetadata` rather than fractional `scale` (`1920 * 480 / 1080 = 853`, odd width rejected by `h264`/`yuv420p`).
   - Video renders capture PNG frames (`imageFormat: "png"`) with `pixelFormat: "yuv420p"` and `colorSpace: "bt709"` (both in `renderMedia()` and `remotion.config.ts`) so Remotion writes limited-range (`tv`) BT.709 H.264 instead of full-range `yuvj420p` (`jpeg` default). `render-scene` reports `bundle_sec` and `render_sec` timing (`287` draft frames: `102.87s` total = `56.27s` bundle + `43.94s` render).
+
+### Phase 8: Render Pipeline (Completed in offline-first SQLite mode)
+- **Built:**
+  - `renderer/src/lib/project_render.ts`, `renderer/src/cli/render-project.ts`, `renderer/package.json` (`npm run render:project`): Stages project assets and creates a single Remotion `bundle()` reused across all uncached scenes; renders scenes sequentially by default (`MAX_RENDER_WORKERS=1`, hard max `2`; `RENDER_CONCURRENCY=1`, hard max `2`; `RENDER_COOLDOWN_SEC=5` default pause between scenes); performs 1 automatic retry per failed scene before failing cleanly with the scene ID and preserving cached clips; supports cancellation (`SIGINT`/`SIGTERM` or API cancel) killing the process tree while keeping finished clips.
+  - `renderer/src/lib/cache.ts`: Per-scene SHA-256 clip cache under `storage/scenes/<project-uuid>/<cache_key>.mp4` keyed on scene intrinsic timeline content (excluding global offsets so earlier edits keep downstream scenes cached), render options (`quality`, `subtitles`, `watermark`, `noMusic`, `noSfx`), renderer source hash, and memoized SHA-256 of every referenced asset file's raw bytes (`hashFileSha256Memoized`); verifies clip size `> 0` and `ffprobe -count_frames` (`yuv420p`, `bt709`, expected dimensions/fps/frames, `aac@48000Hz`) before reuse; enforces `SCENE_CACHE_MAX_MB` (`2048 MB`) via LRU pruning.
+  - `renderer/src/lib/concat.ts` & `renderer/src/lib/paths.ts`: Exact A/V sync concatenation using batched multi-output `ffmpeg -an -c:v copy -avoid_negative_ts make_zero` (stripping per-scene AAC priming timestamps before `-f concat -c:v copy` for uniform `0.000s` `start_time` and constant FPS) plus a `filter_complex_script` that resamples/trims/pads each clip's audio to exact `round(duration_frames * 48000 / fps)` samples (`48 kHz`, stereo) and encodes AAC once at **`192 kbps`** (`-movflags +faststart`). Enforces `MIN_FREE_DISK_MB` (`1024 MB`), writes to a temp file inside `storage/output/`, verifies with `ffprobe`, atomically renames to `<projectId>_<optionsHash16>.mp4`, and applies per-project retention (`OUTPUT_RETENTION_PER_PROJECT`, default `5`).
+  - `renderer/src/config/animation.ts`: Measured `1080p` final benchmark (`105` frames = `42.66s`, **`0.406 s/frame`**) recorded in `RENDER_SAFETY_LIMITS`; final renders estimated `> 60 min` are rejected unless `--allow-long` / `allow_long=true` is set.
+  - `backend/alembic/versions/0003_add_project_render_fields.py`, `backend/app/models/project.py`, `backend/app/services/render_jobs.py`, `backend/app/api/projects.py`, `backend/app/api/assets.py`, `backend/app/schemas/projects.py`, `backend/app/main.py`: Added portable render columns (`render_status`, `render_quality`, `render_scenes_done`, `render_scenes_total`, `render_output_key`, `render_timeline_hash`, `render_error`, `render_pid`), `RenderJobRunner` interface with `LocalThreadJobRunner`, `POST /projects/{id}/render` (`202`, `409` active lock, `422` unvoiced/stale/missing timeline or `>60m` final guard), `POST /projects/{id}/render/cancel`, `GET /projects/{id}/render` (stale-render invariant against `timeline.source_hash` and file existence), startup stale-DB + orphan-process recovery (`safe_recover_stale_renders` in `lifespan`), and `GET /media/storage/output/{filename}` (`<uuid>_<16-hex>.mp4` + traversal/symlink checks).
+  - **Repo-root path resolution fix (`backend/app/config.py`, `backend/alembic/env.py`, `backend/alembic.ini`, `.env.example`):** All relative paths (`ASSETS_DIR=./assets`, `STORAGE_DIR=./storage`, `.env`, and `alembic` `%(here)s` config) now resolve against `REPO_ROOT` rather than `Path.cwd()`, verified by starting `app.main` lifespan from both `REPO_ROOT` and `backend/` after `alembic upgrade head`.
+  - **Sync proof & tests (`backend/tests/test_health.py`, `backend/tests/test_render_api.py`, `backend/tests/test_migrations.py`, `renderer/tests/render_pipeline.test.ts`):** Added migration, API lifecycle/cancel/orphan/failure-resume, repo-root startup, and a **60-scene synthetic FFmpeg sync proof** (`64x64`, `30 fps`, 1–2s clips with real AAC padding -> `concatSceneClips` -> `2700` frames exact, uniform `0.033333s` packet PTS spacing, `|audio - video| <= 1/30s`, and `silencedetect` tone onsets at start, middle, and end within 1 frame).
+- **Known limitations & decisions:**
+  - **Music restarts per scene:** Background `music` loops currently start at `0s` inside each scene's rendered clip rather than playing continuously across scene transitions.
+  - **Double AAC encoding:** Remotion encodes per-scene AAC during `renderMedia`, and FFmpeg concat decodes scene audio to PCM for sample-exact `atrim`/`apad` alignment and re-encodes AAC once across the final timeline at **`192 kbps` (`48 kHz`, stereo)** (reported as `audio_kbps=192` by `render:project`).
+  - Heavy multi-scene Remotion renders and staged 12/30/60-scene stress tests are deferred to `docs/TEST_LATER.md`.

@@ -34,11 +34,12 @@ storytoon/
 ## Quick Start (Local Development, Phases 1–8)
 
 ### 1. Environment Configuration
-`DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty). For local development without Docker or Postgres, set `DATABASE_URL=sqlite:///./storage/dev.db` in `.env` (never commit `.env`):
+`DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty). Relative `ASSETS_DIR` (`./assets`), `STORAGE_DIR` (`./storage`), and SQLite paths resolve against the repository root regardless of current working directory. For local development without Docker or Postgres, set `DATABASE_URL=sqlite:///./storage/dev.db` in `.env` (never commit `.env`):
 
 ```powershell
 Copy-Item .env.example .env
 # Edit .env and set: DATABASE_URL=sqlite:///./storage/dev.db
+# Optional laptop-safety default: RENDER_COOLDOWN_SEC=5
 ```
 
 ### 2. Backend (`backend/`)
@@ -85,12 +86,14 @@ npm run lint
 npm run format:check
 npm run build
 ```
-Render a scene MP4, single still PNG, or the offline smoke suite (first render downloads Remotion's Chrome Headless Shell ~131 MiB; outputs must target `storage/output/`):
+Render a scene MP4, a full project MP4 (cached per scene + sample-exact FFmpeg concat), a single still PNG, or the offline smoke suite (first render downloads Remotion's Chrome Headless Shell ~131 MiB; outputs must target `storage/output/`):
 ```powershell
 npm run render:scene -- --timeline storage/timelines/hindi_sample.json --scene 1 --out storage/output/scene_1.mp4 --quality draft --subtitles --watermark
+npm run render:project -- --timeline storage/timelines/hindi_sample.json --out storage/output/hindi_sample_draft.mp4 --project-id hindi_sample --quality draft --subtitles --watermark
 npm run render:still -- --timeline storage/timelines/hindi_sample.json --scene 1 --frame 150 --out storage/output/scene_1_f150.png --subtitles --watermark
 npm run render:smoke
 ```
+> Heavy Remotion project renders and staged 12/30/60-scene stress tests are listed in [docs/TEST_LATER.md](docs/TEST_LATER.md).
 
 ### 4. Frontend (`frontend/`)
 ```powershell

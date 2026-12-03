@@ -44,6 +44,13 @@ All checks requiring external accounts, live APIs, Docker, Redis, or Supabase Po
 2. **End-to-End Render with Live ElevenLabs / Azure Audio**
    - **Status:** **NOT VERIFIED (needs live service)** — Phase 7 smoke renders used `FakeTTSProvider` audio and placeholder PNG/WAV assets.
 
+### Phase 8 (`render_pipeline` — Heavy Remotion Project Renders & Stress Runs)
+
+1. **Real 2-Scene Project Render, Single-Scene Cache-Hit Re-Render & Staged 12/30/60-Scene Stress Tests**
+   - **Status:** **NOT VERIFIED (deferred heavy Remotion renders)** — Phase 8 automated checks verified a 60-scene synthetic FFmpeg sync proof (`2,700` frames, uniform `30 fps` PTS, A/V duration within 1 frame, `silencedetect` start/middle/end alignment), per-scene cache invalidation, and mocked API/worker failure-resume and cancel flows. Full Remotion multi-scene render commands are recorded in [docs/TEST_LATER.md](TEST_LATER.md).
+2. **Celery/Redis Queue Runner & Postgres Parity for `0003_add_project_render_fields`**
+   - **Status:** **NOT VERIFIED (Phase 9 / needs Docker & Postgres)** — `LocalThreadJobRunner` verified locally on SQLite; Celery runner replaces it behind `RenderJobRunner` in Phase 9.
+
 ## Supabase / Real Postgres Checks (`NOT VERIFIED (needs live service)`)
 
 Run before switching production / final verification to Supabase Postgres:
