@@ -68,6 +68,14 @@ Invoke-Step -Title "Renderer: build" -WorkingDirectory (Join-Path $RepoRoot "ren
     npm run build
 }
 
+Invoke-Step -Title "Frontend: openapi sync" -WorkingDirectory (Join-Path $RepoRoot "frontend") -Command {
+    npm run openapi:check
+}
+
+Invoke-Step -Title "Frontend: unit & component tests" -WorkingDirectory (Join-Path $RepoRoot "frontend") -Command {
+    npm test
+}
+
 Invoke-Step -Title "Frontend: typecheck" -WorkingDirectory (Join-Path $RepoRoot "frontend") -Command {
     npm run typecheck
 }

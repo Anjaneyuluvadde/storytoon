@@ -62,6 +62,11 @@ All checks requiring external accounts, live APIs, Docker, Redis, or Supabase Po
 4. **Postgres Parity for Migration `0004_add_users_and_project_owner` & Cascade Ownership**
    - **Status:** **NOT VERIFIED (needs Postgres/Supabase)** — tested up/down/up cleanly on SQLite only.
 
+### Phase 10 (`frontend` — Full-Stack Browser & Playwright E2E)
+
+1. **Live Browser Auth Cookie Flow, `@remotion/player` Audio/Media Playback & Playwright E2E**
+   - **Status:** **NOT VERIFIED (live backend + browser deferred)** — frontend builds cleanly (`next build` + `remotion bundle`), verifies OpenAPI TypeScript sync (`openapi:check` + backend `test_openapi_sync.py`), and passes unit/component tests against mocked `fetch`. Live full-stack browser verification (`uvicorn` + `next dev`) and optional Playwright E2E steps are recorded in [docs/TEST_LATER.md](TEST_LATER.md).
+
 ## Supabase / Real Postgres Checks (`NOT VERIFIED (needs live service)`)
 
 Run before switching production / final verification to Supabase Postgres:

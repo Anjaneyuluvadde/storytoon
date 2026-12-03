@@ -176,3 +176,28 @@ npm --prefix renderer run render:project -- --timeline "storage/timelines/<PROJE
 **What to look for:**
 - Staging copies PNGs cleanly from `assets/custom/<USER_UUID>/...` without traversal errors
 - Final MP4 renders the uploaded custom character pose/expression and custom background frame-accurately at `854x480` `30 fps` (`yuv420p`, `bt709`)
+
+---
+
+## 6. Full-Stack Browser & Playwright End-to-End Flow
+
+Start the backend (`uvicorn`) and frontend (`npm run dev` / `npm start`) together cleanly on localhost, then run through the browser workflow (manually or with Playwright):
+
+```powershell
+# Terminal 1 — Backend API (SQLite + FakeTTS / configured LLM)
+cd backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2 — Frontend Next.js app
+cd frontend
+npm run dev
+```
+
+**End-to-end checks in browser (`http://localhost:3000`):**
+1. Visit `/register`, create an account, and confirm redirect to `/` with `httpOnly` cookie auth active.
+2. Open `/studio`, upload a custom transparent PNG character (`pose_standing` + `expression_neutral` matching canvas dimensions & `<= 2 px` foot anchor) and a `>= 1920x1080` PNG background, and verify the live composite preview displays clean metrics and saves cleanly.
+3. Visit `/projects/new`, select characters (including custom), paste a Hindi story script, verify live word count & runtime estimate, and click **Analyze Script & Create Project**.
+4. In `/projects/[id]/editor`, edit background/pose/expression/dialogue/camera/music/sfx, add & reorder lines/scenes, verify client validation errors block invalid saves (e.g. speaker not in scene, `> 3` characters), click **Preview Scene** to play `@remotion/player` (silent before voicing, voiced `/projects/{id}/media/audio/...` once voiced), and click **Save Edits**.
+5. Open `/projects/[id]/generate`, choose **Draft (480p)** with subtitles enabled, click **Generate Video**, confirm `3 s` polling advances stages (`Analyzing` -> `Synthesizing voices` -> `Building timeline` -> `Rendering scenes` -> `Completed`), test **Cancel** on a separate run, and play/download the final MP4 cleanly.
+6. Verify Devanagari script glyphs render with **Noto Sans Devanagari** without missing tofu boxes (`[]`), and verify browser DevTools Console has zero CSP violations.

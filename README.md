@@ -31,7 +31,7 @@ storytoon/
 - **FFmpeg** on `PATH`
 - **Docker Desktop** (optional; deferred; local development uses SQLite via `DATABASE_URL=sqlite:///./storage/dev.db` and later switches to Supabase Postgres via `DATABASE_URL`)
 
-## Quick Start (Local Development, Phases 1–9)
+## Quick Start (Local Development, Phases 1–10)
 
 ### 1. Environment Configuration
 `DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty). Relative `ASSETS_DIR` (`./assets`), `STORAGE_DIR` (`./storage`), and SQLite paths resolve against the repository root regardless of current working directory. For local development without Docker or Postgres, set `DATABASE_URL=sqlite:///./storage/dev.db` in `.env` (never commit `.env`):
@@ -79,10 +79,11 @@ Regenerate placeholder sample assets if needed:
 ```powershell
 .\.venv\Scripts\python.exe scripts\generate_sample_assets.py
 ```
-Regenerate the Scene and Timeline JSON Schemas (`docs/scene.schema.json`, `docs/timeline.schema.json`) after model changes:
+Regenerate the Scene, Timeline, and OpenAPI schemas (`docs/scene.schema.json`, `docs/timeline.schema.json`, `docs/openapi.json`) after model or route changes:
 ```powershell
 .\.venv\Scripts\python.exe scripts\export_scene_schema.py
 .\.venv\Scripts\python.exe scripts\export_timeline_schema.py
+.\.venv\Scripts\python.exe scripts\export_openapi.py
 ```
 
 ### 3. Renderer (`renderer/`)
@@ -105,16 +106,19 @@ npm run render:smoke
 > Heavy Remotion project renders and staged 12/30/60-scene stress tests are listed in [docs/TEST_LATER.md](docs/TEST_LATER.md).
 
 ### 4. Frontend (`frontend/`)
+Set `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`) and `NEXT_PUBLIC_MAX_SCRIPT_WORDS` (default `20000`). If backend routes changed, run `npm run openapi:generate` after `export_openapi.py`.
 ```powershell
 cd frontend
 npm ci
+npm run openapi:check
+npm test
 npm run typecheck
 npm run lint
 npm run format:check
 npm run build
 npm run dev
 ```
-Open `http://localhost:3000`.
+Open `http://localhost:3000` (routes: `/login`, `/register`, `/`, `/projects/new`, `/projects/[id]/editor`, `/projects/[id]/generate`, `/studio`).
 
 ### 5. Run All Checks Together
 From the repository root:
