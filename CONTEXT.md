@@ -47,7 +47,8 @@ StoryToon/
     hindi_noodle_cart.txt
     english_evening_tea.txt
   renderer/
-    src/ (index.ts, Root.tsx, compositions/, components/, lib/)
+    src/ (index.ts, Root.tsx, config/animation.ts, compositions/, components/, lib/, cli/)
+    tests/ (timeline.test.ts, animation.test.ts, staging.test.ts, process.test.ts)
     package.json
     package-lock.json
     tsconfig.json
@@ -148,6 +149,30 @@ StoryToon/
   - `TTS_PROVIDER` defaults to `"fake"`; live ElevenLabs and Azure Neural TTS providers require explicit configuration and keys and remain **NOT VERIFIED (needs live service)** in `docs/DEFERRED_CHECKS.md`.
 
 ### Phase 6: Timeline Builder (Completed in offline-first SQLite mode)
+- **Built:**
+  - `backend/app/config.py`, `.env.example`, `.gitignore`, `storage/timelines/.gitkeep`: Restricted `VIDEO_FPS` to `{24, 25, 30, 50, 60}` (default `30`), added `VIDEO_WIDTH` (`1920`), `VIDEO_HEIGHT` (`1080`), `SCENE_START_PAD_SEC` (`0.5`), `LINE_GAP_SEC` (`0.4`), `SCENE_END_PAD_SEC` (`0.7`), `MAX_VIDEO_MINUTES` (`30`), `MAX_SCENES` (`200`), and `MAX_LINES_PER_SCENE` (`100`).
+  - `backend/app/schemas/timeline.py`, `backend/scripts/export_timeline_schema.py`, `docs/timeline.schema.json`: Strict `TimelineDocument` (`version="1.0"`, `fps`, `width`, `height`, `total_frames`, `source_hash`, `scenes[]`, `characters[]`, `lines[]` with `subtitle` only for text and pre-resolved assets-relative/storage-relative forward-slash keys).
+  - **Frame conventions:** Dialogue line `start_frame`/`end_frame` are **scene-local** (`end_frame` exclusive); scene `start_frame`/`end_frame` are **global** contiguous positions in the final video (`duration_frames = end_frame - start_frame`; fades occur inside pads with zero scene overlap). Start pad, line gap, end pad, and every line duration are converted ONCE to whole integer frames via millisecond-rounded `seconds_to_frames` and summed as integers.
+  - `backend/app/services/timeline.py` & `backend/app/services/asset_library.py`: Pure `build_timeline`, `compute_timeline_source_hash` (canonical sorted-key UTF-8 JSON over scene inputs, resolved asset paths, fps, width, height, pads/gaps, schema version), strict `audio/<64-hex>.wav` validation inside `storage/audio/` (no symlinks, size > 0, duration > 0), limit enforcement before any write, and atomic `write_timeline_atomic` to `storage/timelines/<uuid>.json`.
+  - **Authoritative copy & invariant (`backend/app/api/projects.py`, `backend/app/schemas/projects.py`):** Database `projects.timeline_json` is the authoritative record and `storage/timelines/<uuid>.json` is the renderer snapshot; `POST /projects/{id}/timeline` builds and snapshots both; `GET /projects/{id}/timeline` returns `is_stale` and compares DB vs disk hashes (reporting any mismatch in `error`). Invariant `timeline_json is not None => voice_status == "voiced"` is maintained across re-analysis, voicing, and failure paths.
+  - `backend/scripts/timeline_sample.py` & `backend/tests/test_timeline.py`: Hindi sample timeline CLI plus unit, seeded 200-scene randomized, API, and lifecycle invariant tests (`103` total backend tests passing).
+
+### Phase 7: Remotion Renderer (Completed in offline-first mode)
+- **Built:**
+  - `renderer/package.json` & `renderer/tsconfig.json`: Pinned `@remotion/media@4.0.548` (Remotion `4.0.548` deprecated `remotion`'s `<Audio>` in favor of `@remotion/media`'s `<Audio>`) and `@fontsource/noto-sans-devanagari@5.3.0` (`OFL-1.1` license), enabled `allowImportingTsExtensions` for Node 22 `--experimental-strip-types`, and added `test` (`node --test`), `render:scene`, `render:still`, and `render:smoke`.
+  - `renderer/src/config/animation.ts` & `renderer/src/lib/` (`timeline.ts`, `animation.ts`, `paths.ts`, `staging.ts`, `process.ts`, `render.ts`, `assets.ts`, `fonts.ts`):
+    - Strict runtime validator (`validateTimelineDocument`) enforcing `version === "1.0"`, integer frames, `fps` in `{24,25,30,50,60}`, contiguous scenes, and relative forward-slash asset keys (`audio/...` -> `storage/`, all others -> `assets/`).
+    - Safe path guards constraining `--timeline` to `storage/timelines/` or `renderer/fixtures/` and `--out` to `storage/output/` (realpath + symlink/junction escape rejection).
+    - Asset staging (`stageScenesAssets`) accepting a scene list (reusable `prepareProjectBundle` across scenes), hard-linking with copy fallback (never symlinks), staging only needed files + 6 Noto Sans Devanagari `.woff2` subsets (Devanagari, Latin-ext, Latin at 400 & 700), verifying non-empty files before render, and deleting temp dirs in `finally`.
+    - Laptop-safety controls: `RENDER_CONCURRENCY` defaults to `1` (hard max `2`), default quality `draft` (`854x480` even H.264/yuv420p dimensions set in `calculateMetadata`), child-process render worker with timeout killing the entire process tree (`taskkill /T /F` on Windows).
+    - Pure per-frame animation math (`getCameraTransform` via `interpolate` with `scale >= 1.08`, deterministic seeded `getBreathingTransform`, speaker-only `getCharacterFrameState`, deterministic `getMouthStateForFrame`, `getFadeBlackOpacity`, `getMusicVolumeAtFrame`). Blink is skipped when manifests lack blink layers.
+  - `renderer/src/components/` (`Background.tsx`, `Character.tsx`, `AudioTrack.tsx`, `Subtitle.tsx`, `Watermark.tsx`, `FadeOverlay.tsx`), `renderer/src/compositions/SceneComposition.tsx`, and `renderer/src/Root.tsx`:
+    - Pure browser/Remotion components (zero Node imports) resolving all assets via `resolveAsset(key)` (`staticFile` default, swappable in Phase 10).
+    - `Subtitle` (off by default) loads staged Noto Sans Devanagari `.woff2` subsets with `unicodeRange` via `FontFace` + `useDelayRender` (`delayRender`/`continueRender`), shaping mixed Devanagari conjuncts/matras + Latin + digits offline.
+  - `renderer/src/cli/` (`render-scene.ts`, `render-still.ts`, `render-worker.ts`, `smoke.ts`), `renderer/tests/` (`11` unit tests), and `scripts/check.ps1` (runs renderer unit tests without running real renders in `npm run check`).
+- **Decisions made:**
+  - `publicDir` is passed to `@remotion/bundler`'s `bundle()` (not `renderMedia()`), and both temp staging and bundle output dirs are cleaned up on success and failure.
+  - Draft `854x480` dimensions are set directly in `calculateMetadata` rather than fractional `scale` (`1920 * 480 / 1080 = 853`, odd width rejected by `h264`/`yuv420p`).
 - **Built:**
   - `backend/app/config.py`, `.env.example`, `.gitignore`, `storage/timelines/.gitkeep`: Restricted `VIDEO_FPS` to `{24, 25, 30, 50, 60}` (default `30`), added `VIDEO_WIDTH` (`1920`), `VIDEO_HEIGHT` (`1080`), `SCENE_START_PAD_SEC` (`0.5`), `LINE_GAP_SEC` (`0.4`), `SCENE_END_PAD_SEC` (`0.7`), `MAX_VIDEO_MINUTES` (`30`), `MAX_SCENES` (`200`), and `MAX_LINES_PER_SCENE` (`100`).
   - `backend/app/schemas/timeline.py`, `backend/scripts/export_timeline_schema.py`, `docs/timeline.schema.json`: Strict `TimelineDocument` (`version="1.0"`, `fps`, `width`, `height`, `total_frames`, `source_hash`, `scenes[]`, `characters[]`, `lines[]` with `subtitle` only for text and pre-resolved assets-relative/storage-relative forward-slash keys).

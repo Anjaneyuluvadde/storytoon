@@ -79,10 +79,17 @@ Regenerate the Scene and Timeline JSON Schemas (`docs/scene.schema.json`, `docs/
 ```powershell
 cd renderer
 npm ci
+npm test
 npm run typecheck
 npm run lint
 npm run format:check
 npm run build
+```
+Render a scene MP4, single still PNG, or the offline smoke suite (first render downloads Remotion's Chrome Headless Shell ~131 MiB; outputs must target `storage/output/`):
+```powershell
+npm run render:scene -- --timeline storage/timelines/hindi_sample.json --scene 1 --out storage/output/scene_1.mp4 --quality draft --subtitles --watermark
+npm run render:still -- --timeline storage/timelines/hindi_sample.json --scene 1 --frame 150 --out storage/output/scene_1_f150.png --subtitles --watermark
+npm run render:smoke
 ```
 
 ### 4. Frontend (`frontend/`)

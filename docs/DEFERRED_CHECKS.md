@@ -37,6 +37,13 @@ All checks requiring external accounts, live APIs, Docker, Redis, or Supabase Po
    - **Status:** **NOT VERIFIED (needs live service)** — tested with mocked `httpx.MockTransport` and FFmpeg normalization only.
    - **Expected:** `AzureTTSProvider.synthesize(...)` with `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` (`centralindia`) synthesizes `hi-IN-MadhurNeural`, `hi-IN-SwaraNeural`, and narrator voices via SSML into normalized 44.1 kHz mono WAVs.
 
+### Phase 7 (`renderer` — Real Live-Voiced Renders & Character Blink Layers)
+
+1. **Blink Layer Rendering (`manifest.json` optional `blink` layer)**
+   - **Status:** **NOT VERIFIED (no blink layer in sample manifests)** — skipped cleanly when character manifests omit blink overlays.
+2. **End-to-End Render with Live ElevenLabs / Azure Audio**
+   - **Status:** **NOT VERIFIED (needs live service)** — Phase 7 smoke renders used `FakeTTSProvider` audio and placeholder PNG/WAV assets.
+
 ## Supabase / Real Postgres Checks (`NOT VERIFIED (needs live service)`)
 
 Run before switching production / final verification to Supabase Postgres:
