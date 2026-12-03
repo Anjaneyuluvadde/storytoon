@@ -48,8 +48,19 @@ All checks requiring external accounts, live APIs, Docker, Redis, or Supabase Po
 
 1. **Real 2-Scene Project Render, Single-Scene Cache-Hit Re-Render & Staged 12/30/60-Scene Stress Tests**
    - **Status:** **NOT VERIFIED (deferred heavy Remotion renders)** — Phase 8 automated checks verified a 60-scene synthetic FFmpeg sync proof (`2,700` frames, uniform `30 fps` PTS, A/V duration within 1 frame, `silencedetect` start/middle/end alignment), per-scene cache invalidation, and mocked API/worker failure-resume and cancel flows. Full Remotion multi-scene render commands are recorded in [docs/TEST_LATER.md](TEST_LATER.md).
-2. **Celery/Redis Queue Runner & Postgres Parity for `0003_add_project_render_fields`**
-   - **Status:** **NOT VERIFIED (Phase 9 / needs Docker & Postgres)** — `LocalThreadJobRunner` verified locally on SQLite; Celery runner replaces it behind `RenderJobRunner` in Phase 9.
+2. **Celery/Redis Queue Runner & Postgres Parity for `0003_add_project_render_fields` / `0004_add_users_and_project_owner`**
+   - **Status:** **NOT VERIFIED (needs Docker/Redis & Postgres)** — `LocalThreadJobRunner` verified locally on SQLite, and `CeleryJobRunner` verified in Celery `task_always_eager=True` mode only (see Phase 9 below and [docs/TEST_LATER.md](TEST_LATER.md)).
+
+### Phase 9 (`api_auth_and_jobs` — Live Celery/Redis Worker, Distributed Rate Limit & Custom Upload Render)
+
+1. **`CeleryJobRunner` with Live Redis Broker & Worker (`JOB_RUNNER=celery`)**
+   - **Status:** **NOT VERIFIED (needs live Redis service)** — tested in `task_always_eager=True` mode with fake providers/subprocesses only; live worker execution, queue cancellation (`revoke`), and Redis broker reconnection remain unverified locally. Commands are in [docs/TEST_LATER.md](TEST_LATER.md).
+2. **Multi-Worker Rate Limiting**
+   - **Status:** **NOT VERIFIED (single-node in-memory limiter)** — Phase 9 intentionally uses thread-safe in-memory `SlidingWindowRateLimiter` for single-node local runs; horizontal scaling across multiple API workers requires a Redis-backed limiter in a future deployment step.
+3. **End-to-End Remotion Render with Custom Uploaded Character & Background (`assets/custom/<user-uuid>/`)**
+   - **Status:** **NOT VERIFIED (live Remotion render deferred)** — custom upload validation, polyglot/bomb neutralization, owner isolation, and `TimelineDocument` generation with `custom/<user-uuid>/...` asset keys are verified offline; live Remotion frame rendering with uploaded PNGs is recorded in [docs/TEST_LATER.md](TEST_LATER.md).
+4. **Postgres Parity for Migration `0004_add_users_and_project_owner` & Cascade Ownership**
+   - **Status:** **NOT VERIFIED (needs Postgres/Supabase)** — tested up/down/up cleanly on SQLite only.
 
 ## Supabase / Real Postgres Checks (`NOT VERIFIED (needs live service)`)
 

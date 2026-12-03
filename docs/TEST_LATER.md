@@ -134,3 +134,45 @@ Get-Process -Name python,ffmpeg,ffprobe,chrome-headless-shell -ErrorAction Silen
 - `|audio_duration - video_duration| <= 0.0333s`
 - `silencedetect` line onsets near scene 1 (start), scene `N/2` (middle), and scene `N` (end) match `(scene.start_frame + line.start_frame) / 30` within `<= 1 frame` (`0.0333s`)
 - Zero leftover `%TEMP%\storytoon-*` / `remotion*` directories and zero orphaned `chrome-headless-shell` / `ffmpeg` / `node` render processes
+
+---
+
+## 4. Live Celery + Redis Worker Pipeline (`JOB_RUNNER=celery`)
+
+Once Redis is running locally (`redis://127.0.0.1:6379/0` or via `docker compose up -d redis`), verify `CeleryJobRunner` out-of-process with the real worker:
+
+```powershell
+# Terminal 1 — Start backend configured for Celery
+$env:JOB_RUNNER = "celery"
+$env:REDIS_URL = "redis://127.0.0.1:6379/0"
+cd backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2 — Start Celery worker (solo pool recommended on Windows)
+$env:JOB_RUNNER = "celery"
+$env:REDIS_URL = "redis://127.0.0.1:6379/0"
+cd backend
+.\.venv\Scripts\celery.exe -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info
+```
+
+**What to look for:**
+- Trigger `POST /projects/{id}/generate` (with auth cookie + `X-Requested-With: StoryToon`) -> `202 Accepted`
+- Worker logs `storytoon.generate_project` receiving and advancing `analyzing` -> `voicing` -> `building_timeline` -> `rendering` -> `done`
+- `GET /projects/{id}/status` reflects live stage and `percent == 100`
+- `POST /projects/{id}/cancel` revokes queued/active tasks and marks `stage="cancelled"` cleanly
+
+---
+
+## 5. Live Render with Custom Uploaded Character & Background (`assets/custom/<user-uuid>/`)
+
+Upload a custom RGBA character PNG set + `1920x1080` background PNG via `POST /characters/upload` and `POST /backgrounds/upload`, generate a timeline referencing `custom/<user-uuid>/...`, and run a draft render:
+
+```powershell
+# Replace <USER_UUID> and <PROJECT_UUID> after running upload + /projects/{id}/timeline via API
+npm --prefix renderer run render:project -- --timeline "storage/timelines/<PROJECT_UUID>.json" --out "storage/output/<PROJECT_UUID>_custom_draft.mp4" --project-id "<PROJECT_UUID>" --quality draft --subtitles --watermark
+```
+
+**What to look for:**
+- Staging copies PNGs cleanly from `assets/custom/<USER_UUID>/...` without traversal errors
+- Final MP4 renders the uploaded custom character pose/expression and custom background frame-accurately at `854x480` `30 fps` (`yuv420p`, `bt709`)

@@ -31,7 +31,7 @@ storytoon/
 - **FFmpeg** on `PATH`
 - **Docker Desktop** (optional; deferred; local development uses SQLite via `DATABASE_URL=sqlite:///./storage/dev.db` and later switches to Supabase Postgres via `DATABASE_URL`)
 
-## Quick Start (Local Development, Phases 1–8)
+## Quick Start (Local Development, Phases 1–9)
 
 ### 1. Environment Configuration
 `DATABASE_URL` is required on backend startup (the backend fails fast with a clear `ConfigurationError` if it is missing or empty). Relative `ASSETS_DIR` (`./assets`), `STORAGE_DIR` (`./storage`), and SQLite paths resolve against the repository root regardless of current working directory. For local development without Docker or Postgres, set `DATABASE_URL=sqlite:///./storage/dev.db` in `.env` (never commit `.env`):
@@ -40,6 +40,7 @@ storytoon/
 Copy-Item .env.example .env
 # Edit .env and set: DATABASE_URL=sqlite:///./storage/dev.db
 # Optional laptop-safety default: RENDER_COOLDOWN_SEC=5
+# Non-development environments (staging/production) also require a strong random JWT_SECRET_KEY (>= 32 chars).
 ```
 
 ### 2. Backend (`backend/`)
@@ -52,12 +53,20 @@ pip install -r requirements.lock
 .\.venv\Scripts\python.exe -m alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Verify `/health`, asset endpoints, projects, and media serving:
+*(Optional background worker when `JOB_RUNNER=celery` and Redis is running; see [docs/TEST_LATER.md](docs/TEST_LATER.md)):*
+```powershell
+.\.venv\Scripts\celery.exe -A app.workers.celery_app:celery_app worker --loglevel=info
+```
+Verify `/health`, register/login (all state-changing requests require an `X-Requested-With` header, and `/characters` + `/backgrounds` + project endpoints require the auth cookie):
 ```powershell
 curl.exe -sS http://127.0.0.1:8000/health
 # {"app":"ok","database":"ok","redis":"unavailable"}  (or "not_configured" when REDIS_URL is unset)
-curl.exe -sS http://127.0.0.1:8000/characters
-curl.exe -sS http://127.0.0.1:8000/backgrounds
+
+curl.exe -sS -c cookies.txt -H "X-Requested-With: StoryToon" -H "Content-Type: application/json" `
+  -d '{"email":"dev@example.com","password":"strong-password-123"}' http://127.0.0.1:8000/auth/register
+curl.exe -sS -b cookies.txt http://127.0.0.1:8000/characters
+curl.exe -sS -b cookies.txt http://127.0.0.1:8000/backgrounds
+Remove-Item cookies.txt
 ```
 Run the LLM diagnostic ping, script analyzer evaluation, offline Hindi voicing check, or timeline build across `samples/` (use `--mock` / `FakeTTSProvider` offline without live API calls, or configure keys in `.env` for live services):
 ```powershell
