@@ -92,7 +92,7 @@ def _migrated_client_with_provider(
     )
     app = create_app(settings)
     app.state.llm_provider = provider
-    return TestClient(app)
+    return TestClient(app, headers={"X-Requested-With": "StoryToon"})
 
 
 def test_factory_selects_configured_provider_and_requires_key(tmp_path: Path) -> None:
@@ -302,6 +302,11 @@ def test_anthropic_400_redacts_echoed_key_end_to_end(
 
     with client:
         with caplog.at_level(logging.WARNING, logger="storytoon.llm.anthropic"):
+            reg = client.post(
+                "/auth/register",
+                json={"email": "anthropic@example.com", "password": "strong-password-123"},
+            )
+            assert reg.status_code == 201
             created = client.post(
                 "/projects",
                 json={
@@ -405,6 +410,11 @@ def test_gemini_400_redacts_echoed_key_end_to_end(
 
     with client:
         with caplog.at_level(logging.WARNING, logger="storytoon.llm.gemini"):
+            reg = client.post(
+                "/auth/register",
+                json={"email": "gemini@example.com", "password": "strong-password-123"},
+            )
+            assert reg.status_code == 201
             created = client.post(
                 "/projects",
                 json={

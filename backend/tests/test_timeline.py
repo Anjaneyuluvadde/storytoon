@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from alembic import command
 from app.config import REPO_ROOT, Settings
@@ -513,7 +514,15 @@ def _setup_timeline_api(
     app = create_app(settings)
     app.state.llm_provider = _FakeLLM(scene_payload)
     app.state.tts_provider = FakeTTSProvider(storage_dir=tmp_path)
-    return TestClient(app), settings
+    return TestClient(app, headers={"X-Requested-With": "StoryToon"}), settings
+
+
+def _register_owner(client: TestClient) -> None:
+    resp = client.post(
+        "/auth/register",
+        json={"email": "timeline@example.com", "password": "strong-password-123"},
+    )
+    assert resp.status_code == 201
 
 
 def _api_sample_scene_payload() -> dict[str, Any]:
@@ -571,6 +580,7 @@ def test_timeline_endpoints_happy_path_404_stale_and_snapshot_mismatch(
     """POST/GET /projects/{id}/timeline handle 404, relative keys, FPS stale, and hash mismatch."""
     client, settings = _setup_timeline_api(tmp_path, scene_payload=_api_sample_scene_payload())
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -613,6 +623,7 @@ def test_timeline_endpoints_happy_path_404_stale_and_snapshot_mismatch(
             storage_dir=settings.storage_dir,
             video_fps=24,
             tts_provider="fake",
+            jwt_secret_key=SecretStr(settings.get_jwt_secret()),
             _env_file=None,
         )
         stale_resp = client.get(f"/projects/{pid}/timeline")
@@ -676,6 +687,7 @@ def test_timeline_invariant_across_lifecycle(tmp_path: Path) -> None:
     client.app.state.tts_provider = tts  # type: ignore[attr-defined]
 
     with client:
+        _register_owner(client)
         draft = client.post(
             "/projects",
             json={

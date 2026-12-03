@@ -121,6 +121,8 @@ def _setup_migrated_app(
     elevenlabs_key: str | None = None,
     azure_key: str | None = None,
     tts_override: Any = None,
+    app_env: Literal["development", "staging", "production", "test"] = "test",
+    enable_dev_public_media: bool = False,
 ) -> tuple[TestClient, str]:
     db_url = f"sqlite:///{(tmp_path / 'tts_test.db').as_posix()}"
     backend_dir = Path(__file__).resolve().parents[1]
@@ -131,7 +133,8 @@ def _setup_migrated_app(
     command.upgrade(cfg, "head")
 
     settings = Settings(
-        app_env="test",
+        app_env=app_env,
+        enable_dev_public_media=enable_dev_public_media,
         database_url=db_url,
         storage_dir=tmp_path,
         assets_dir=REPO_ROOT / "assets",
@@ -148,7 +151,15 @@ def _setup_migrated_app(
         app.state.llm_provider = llm_provider
     if tts_override is not None:
         app.state.tts_provider = tts_override
-    return TestClient(app), db_url
+    return TestClient(app, headers={"X-Requested-With": "StoryToon"}), db_url
+
+
+def _register_owner(client: TestClient) -> None:
+    resp = client.post(
+        "/auth/register",
+        json={"email": "tts@example.com", "password": "strong-password-123"},
+    )
+    assert resp.status_code == 201
 
 
 def _make_sample_mp3_bytes(tmp_path: Path) -> bytes:
@@ -528,6 +539,7 @@ def test_voicing_endpoint_happy_path_stale_audio_reanalysis_and_logging(
     client, db_url = _setup_migrated_app(tmp_path, scene_payload=payload)
 
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -559,7 +571,7 @@ def test_voicing_endpoint_happy_path_stale_audio_reanalysis_and_logging(
             assert line["audio_path"].endswith(".wav")
             assert line["duration_sec"] > 0.0
             rel_url = vdata["audio_urls"][line["audio_path"]]
-            assert rel_url.startswith("/media/storage/audio/")
+            assert rel_url.startswith(f"/projects/{project_id}/media/audio/")
             audio_resp = client.get(rel_url)
             assert audio_resp.status_code == 200
             assert audio_resp.content[:4] == b"RIFF"
@@ -642,6 +654,7 @@ def test_partial_failure_saves_progress_and_resumes_from_cache(tmp_path: Path) -
     )
 
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -688,6 +701,7 @@ def test_voicing_cost_guard_needs_review_gate_and_409_lock(tmp_path: Path) -> No
     )
 
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -701,7 +715,7 @@ def test_voicing_cost_guard_needs_review_gate_and_409_lock(tmp_path: Path) -> No
 
         too_expensive = client.post(f"/projects/{pid}/voice")
         assert too_expensive.status_code == 422
-        assert "MAX_TTS_CHARACTERS_PER_PROJECT" in too_expensive.json()["detail"]
+        assert "MAX_TTS_CHARACTERS_PER_PROJECT" in too_expensive.json()["error"]["message"]
         assert fake_tts.synthesis_calls == 0
 
         # needs_review requires explicit allow_needs_review=True
@@ -716,7 +730,7 @@ def test_voicing_cost_guard_needs_review_gate_and_409_lock(tmp_path: Path) -> No
 
             blocked = client.post(f"/projects/{pid}/voice")
             assert blocked.status_code == 422
-            assert "allow_needs_review" in blocked.json()["detail"]
+            assert "allow_needs_review" in blocked.json()["error"]["message"]
 
             # Active voicing returns 409; stale past timeout allows re-voicing
             with Session(engine) as session:
@@ -745,8 +759,14 @@ def test_voicing_cost_guard_needs_review_gate_and_409_lock(tmp_path: Path) -> No
 def test_audio_endpoint_enforces_64hex_wav_and_blocks_traversal_and_symlinks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """GET /media/storage/audio/{filename} accepts only [0-9a-f]{64}.wav and blocks escapes."""
-    client, _ = _setup_migrated_app(tmp_path)
+    """Legacy /media/storage/audio is off by default and strictly guarded when enabled in dev."""
+    disabled_client, _ = _setup_migrated_app(tmp_path / "disabled")
+    with disabled_client:
+        assert disabled_client.get(f"/media/storage/audio/{'a' * 64}.wav").status_code == 404
+
+    client, _ = _setup_migrated_app(
+        tmp_path, app_env="development", enable_dev_public_media=True
+    )
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
     valid_name = ("a" * 64) + ".wav"
@@ -826,6 +846,7 @@ def test_failed_reanalysis_keeps_old_scene_json_and_voice_status(tmp_path: Path)
 
     client, _ = _setup_migrated_app(tmp_path, scene_payload=_sample_scene_payload())
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -863,6 +884,7 @@ def test_successful_reanalysis_clears_voice_status_and_audio_fields(tmp_path: Pa
     """Successful re-analysis atomically updates scene_json and clears voice_status/audio."""
     client, _ = _setup_migrated_app(tmp_path, scene_payload=_sample_scene_payload())
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -930,6 +952,7 @@ def test_scene_voice_status_invariant_across_lifecycle(tmp_path: Path) -> None:
         tmp_path, scene_payload=_sample_scene_payload(), tts_override=tts
     )
     with client:
+        _register_owner(client)
         draft = client.post(
             "/projects",
             json={

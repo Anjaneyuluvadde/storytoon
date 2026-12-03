@@ -18,7 +18,7 @@ from app.health import HealthState, check_health
 from app.services.asset_library import AssetLibrary
 from app.services.http_retry import redact_secret
 from app.services.rate_limit import SlidingWindowRateLimiter
-from app.services.render_jobs import LocalThreadJobRunner, safe_recover_stale_renders
+from app.services.render_jobs import create_job_runner, safe_recover_stale_renders
 
 _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -64,7 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         app_instance.state.asset_library = AssetLibrary.load(resolved_settings.assets_dir)
         if getattr(app_instance.state, "render_job_runner", None) is None:
-            app_instance.state.render_job_runner = LocalThreadJobRunner(
+            app_instance.state.render_job_runner = create_job_runner(
                 settings=resolved_settings,
                 session_factory=get_session_factory(resolved_settings),
             )

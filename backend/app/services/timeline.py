@@ -18,7 +18,7 @@ from app.schemas.timeline import (
     TimelineScene,
 )
 from app.services.asset_library import AssetLibrary, AssetLibraryError
-from app.services.scene_validator import validate_against_library
+from app.services.scene_validator import parse_scene_document, validate_against_library
 
 _STORAGE_AUDIO_KEY_PATTERN = re.compile(r"^audio/[0-9a-f]{64}\.wav$")
 
@@ -376,3 +376,24 @@ def write_timeline_atomic(
     finally:
         tmp_path.unlink(missing_ok=True)
     return dest_path
+
+
+def is_project_timeline_stale(
+    *,
+    timeline_json: dict[str, Any] | None,
+    scene_json: dict[str, Any] | None,
+    voice_status: str | None,
+    library: AssetLibrary,
+    settings: Settings,
+) -> tuple[bool, TimelineDocument | None]:
+    """Return (is_stale, parsed_timeline) comparing source_hash against current scene & settings."""
+    if timeline_json is None:
+        return True, None
+    timeline = TimelineDocument.model_validate(timeline_json)
+    if voice_status != "voiced" or scene_json is None:
+        return True, timeline
+    scene_doc, parse_errors = parse_scene_document(scene_json)
+    if parse_errors or scene_doc is None:
+        return True, timeline
+    current_hash = compute_timeline_source_hash(scene_doc, library, settings)
+    return current_hash != timeline.source_hash, timeline

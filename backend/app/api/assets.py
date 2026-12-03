@@ -2,16 +2,18 @@ import re
 from pathlib import Path
 from typing import cast
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from app.config import Settings
+from app.models.user import User
 from app.schemas.assets import BackgroundResponse, CharacterResponse
 from app.services.asset_library import (
     AssetLibrary,
     UnsafeAssetPathError,
     resolve_safe_asset_path,
 )
+from app.services.auth import get_current_user
 
 router = APIRouter(tags=["assets"])
 AUDIO_FILENAME_PATTERN = re.compile(r"^[0-9a-f]{64}\.wav$")
@@ -28,21 +30,38 @@ def _get_settings(request: Request) -> Settings:
     return cast(Settings, request.app.state.settings)
 
 
+def _ensure_user_library(base_library: AssetLibrary, user: User) -> AssetLibrary:
+    for_user = getattr(base_library, "for_user", None)
+    if callable(for_user):
+        return cast(AssetLibrary, for_user(user.id))
+    return base_library
+
+
 @router.get("/characters", response_model=list[CharacterResponse])
-async def list_characters(request: Request) -> list[CharacterResponse]:
-    """List all validated characters from the asset library."""
-    return _get_library(request).list_characters()
+def list_characters(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> list[CharacterResponse]:
+    """List built-in and current-user custom characters."""
+    return _ensure_user_library(_get_library(request), current_user).list_characters()
 
 
 @router.get("/backgrounds", response_model=list[BackgroundResponse])
-async def list_backgrounds(request: Request) -> list[BackgroundResponse]:
-    """List all validated backgrounds from the asset library."""
-    return _get_library(request).list_backgrounds()
+def list_backgrounds(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> list[BackgroundResponse]:
+    """List built-in and current-user custom backgrounds."""
+    return _ensure_user_library(_get_library(request), current_user).list_backgrounds()
 
 
 @router.get("/media/assets/{path:path}")
-async def get_asset_media(path: str, request: Request) -> FileResponse:
-    """Serve static media strictly from assets/, rejecting traversal and escapes."""
+def get_asset_media(
+    path: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Serve static media from assets/, scoping custom/<user-uuid>/ strictly to its owner."""
     raw_path = request.scope.get("raw_path")
     if isinstance(raw_path, bytes):
         raw_text = raw_path.decode("utf-8", errors="ignore")
@@ -51,9 +70,14 @@ async def get_asset_media(path: str, request: Request) -> FileResponse:
 
     library = _get_library(request)
     try:
-        resolved, _ = resolve_safe_asset_path(library.assets_dir, path)
+        resolved, posix_rel = resolve_safe_asset_path(library.assets_dir, path)
     except UnsafeAssetPathError as exc:
         raise HTTPException(status_code=400, detail="Invalid asset path.") from exc
+
+    if posix_rel == "custom" or posix_rel.startswith("custom/"):
+        parts = posix_rel.split("/")
+        if len(parts) < 3 or parts[1] != str(current_user.id):
+            raise HTTPException(status_code=404, detail="Asset not found.")
 
     if not resolved.is_file():
         raise HTTPException(status_code=404, detail="Asset not found.")
@@ -61,15 +85,17 @@ async def get_asset_media(path: str, request: Request) -> FileResponse:
     return FileResponse(path=resolved)
 
 
-def _resolve_strict_storage_file(
+def resolve_strict_storage_file(
     *,
     request: Request,
+    settings: Settings,
     subdir: str,
     filename: str,
     pattern: re.Pattern[str],
     invalid_detail: str,
     missing_detail: str,
 ) -> Path:
+    """Resolve a validated storage file inside storage/<subdir>/ without symlink escapes."""
     raw_path = request.scope.get("raw_path")
     if isinstance(raw_path, bytes):
         raw_text = raw_path.decode("utf-8", errors="ignore")
@@ -79,7 +105,6 @@ def _resolve_strict_storage_file(
     if not pattern.match(filename):
         raise HTTPException(status_code=400, detail=invalid_detail)
 
-    settings = _get_settings(request)
     target_dir = (settings.storage_dir / subdir).resolve()
     candidate = target_dir / filename
     if candidate.is_symlink():
@@ -95,11 +120,19 @@ def _resolve_strict_storage_file(
     return resolved
 
 
+def _require_dev_public_media(settings: Settings) -> None:
+    if not (settings.enable_dev_public_media and settings.app_env == "development"):
+        raise HTTPException(status_code=404, detail="Not found.")
+
+
 @router.get("/media/storage/audio/{filename:path}")
-async def get_voiced_audio_media(filename: str, request: Request) -> FileResponse:
-    """Serve normalized voiced WAV files strictly matching [0-9a-f]{64}.wav."""
-    resolved = _resolve_strict_storage_file(
+def get_voiced_audio_media(filename: str, request: Request) -> FileResponse:
+    """Dev-only legacy audio route (disabled by default; use /projects/{id}/media/audio/...)."""
+    settings = _get_settings(request)
+    _require_dev_public_media(settings)
+    resolved = resolve_strict_storage_file(
         request=request,
+        settings=settings,
         subdir="audio",
         filename=filename,
         pattern=AUDIO_FILENAME_PATTERN,
@@ -110,10 +143,13 @@ async def get_voiced_audio_media(filename: str, request: Request) -> FileRespons
 
 
 @router.get("/media/storage/output/{filename:path}")
-async def get_rendered_output_media(filename: str, request: Request) -> FileResponse:
-    """Serve rendered MP4 files strictly matching <uuid>_<16-hex>.mp4."""
-    resolved = _resolve_strict_storage_file(
+def get_rendered_output_media(filename: str, request: Request) -> FileResponse:
+    """Dev-only legacy output route (disabled by default; use /projects/{id}/render/download)."""
+    settings = _get_settings(request)
+    _require_dev_public_media(settings)
+    resolved = resolve_strict_storage_file(
         request=request,
+        settings=settings,
         subdir="output",
         filename=filename,
         pattern=OUTPUT_FILENAME_PATTERN,

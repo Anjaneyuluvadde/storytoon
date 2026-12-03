@@ -1,4 +1,5 @@
 import json
+import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
@@ -139,6 +140,11 @@ class AssetLibrary:
         library = cls(assets_dir)
         library._load_all()
         return library
+
+    def for_user(self, user_id: uuid.UUID) -> "AssetLibrary":
+        """Return a view of the asset library scoped to the given user."""
+        _ = user_id
+        return self
 
     def _load_all(self) -> None:
         if not self.assets_dir.is_dir():

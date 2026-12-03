@@ -60,7 +60,15 @@ def _setup_migrated_app(
     app = create_app(settings)
     if fake_provider is not None:
         app.state.llm_provider = fake_provider
-    return TestClient(app), db_url
+    return TestClient(app, headers={"X-Requested-With": "StoryToon"}), db_url
+
+
+def _register_owner(client: TestClient, email: str = "owner@example.com") -> None:
+    resp = client.post(
+        "/auth/register",
+        json={"email": email, "password": "strong-password-123"},
+    )
+    assert resp.status_code == 201
 
 
 class FakeLLMProvider:
@@ -145,6 +153,7 @@ def test_create_and_get_project_and_validation_limits(tmp_path: Path) -> None:
     """POST /projects and GET /projects/{id} enforce character and MAX_SCRIPT_WORDS checks."""
     client, _ = _setup_migrated_app(tmp_path, max_script_words=5)
     with client:
+        _register_owner(client)
         ok = client.post(
             "/projects",
             json={
@@ -174,7 +183,7 @@ def test_create_and_get_project_and_validation_limits(tmp_path: Path) -> None:
             },
         )
         assert too_long.status_code == 422
-        assert "MAX_SCRIPT_WORDS" in too_long.json()["detail"]
+        assert "MAX_SCRIPT_WORDS" in too_long.json()["error"]["message"]
 
         bad_char = client.post(
             "/projects",
@@ -185,7 +194,7 @@ def test_create_and_get_project_and_validation_limits(tmp_path: Path) -> None:
             },
         )
         assert bad_char.status_code == 422
-        assert "nonexistent_hero" in bad_char.json()["detail"]
+        assert "nonexistent_hero" in bad_char.json()["error"]["message"]
 
         missing = client.get("/projects/00000000-0000-0000-0000-000000000000")
         assert missing.status_code == 404
@@ -196,6 +205,7 @@ def test_analyze_valid_hindi_script_marks_analyzed(tmp_path: Path) -> None:
     fake_provider = FakeLLMProvider([_valid_hindi_scene_json()])
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -228,6 +238,7 @@ def test_analyze_retries_on_unknown_id_then_succeeds(tmp_path: Path) -> None:
     )
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -250,6 +261,7 @@ def test_analyze_applies_defaults_after_retries_when_repaired_is_clean(tmp_path:
     fake_provider = FakeLLMProvider([bad_pose, bad_pose, bad_pose])
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -280,6 +292,7 @@ def test_analyze_sets_needs_review_when_errors_remain_after_defaults(tmp_path: P
     fake_provider = FakeLLMProvider([bad_json, bad_json, bad_json])
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -304,6 +317,7 @@ def test_analyze_sets_failed_on_bad_json_after_retries(tmp_path: Path) -> None:
     fake_provider = FakeLLMProvider(["not json", "{still bad", "nope"])
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -327,6 +341,7 @@ def test_missing_api_key_fails_cleanly_for_both_providers(tmp_path: Path) -> Non
         tmp_path / "missing_gemini", llm_provider_name="gemini", gemini_api_key=None
     )
     with client_gemini:
+        _register_owner(client_gemini, "gem@example.com")
         created = client_gemini.post(
             "/projects",
             json={
@@ -337,12 +352,13 @@ def test_missing_api_key_fails_cleanly_for_both_providers(tmp_path: Path) -> Non
         ).json()
         resp = client_gemini.post(f"/projects/{created['id']}/analyze")
         assert resp.status_code == 503
-        assert "GEMINI_API_KEY" in resp.json()["detail"]
+        assert "GEMINI_API_KEY" in resp.json()["error"]["message"]
 
     client_anthropic, _ = _setup_migrated_app(
         tmp_path / "missing_anthropic", llm_provider_name="anthropic", anthropic_api_key=None
     )
     with client_anthropic:
+        _register_owner(client_anthropic, "ant@example.com")
         created2 = client_anthropic.post(
             "/projects",
             json={
@@ -353,7 +369,7 @@ def test_missing_api_key_fails_cleanly_for_both_providers(tmp_path: Path) -> Non
         ).json()
         resp2 = client_anthropic.post(f"/projects/{created2['id']}/analyze")
         assert resp2.status_code == 503
-        assert "ANTHROPIC_API_KEY" in resp2.json()["detail"]
+        assert "ANTHROPIC_API_KEY" in resp2.json()["error"]["message"]
 
     lib = AssetLibrary.load(REPO_ROOT / "assets")
     no_key_settings = Settings(
@@ -381,6 +397,7 @@ def test_analyze_maps_provider_api_error_to_502_and_failed(tmp_path: Path) -> No
     )
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -422,6 +439,7 @@ def test_analyze_returns_409_when_in_progress_and_allows_stale_reanalysis(
         tmp_path, analyzing_stale_timeout_sec=60, fake_provider=fake_provider
     )
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={
@@ -541,6 +559,7 @@ def test_prompt_injection_is_delimited_and_blocked(tmp_path: Path) -> None:
     fake_provider = FakeLLMProvider([hijacked_json, hijacked_json, hijacked_json])
     client, _ = _setup_migrated_app(tmp_path, fake_provider=fake_provider)
     with client:
+        _register_owner(client)
         created = client.post(
             "/projects",
             json={

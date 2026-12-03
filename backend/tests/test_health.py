@@ -333,16 +333,21 @@ def test_app_lifespan_starts_from_repo_root_and_backend_after_alembic_upgrade(
     )
     assert mig_res.returncode == 0, f"Alembic upgrade failed: {mig_res.stderr}"
 
-    startup_code = (
-        "from fastapi.testclient import TestClient; "
-        "from app.main import app; "
-        "client_ctx = TestClient(app); "
-        "client = client_ctx.__enter__(); "
-        "h = client.get('/health'); "
-        "c = client.get('/characters'); "
-        "client_ctx.__exit__(None, None, None); "
-        "assert h.status_code == 200 and h.json()['database'] == 'ok', h.text; "
-        "assert c.status_code == 200 and len(c.json()) >= 2, c.text"
+    startup_code = "\n".join(
+        [
+            "from fastapi.testclient import TestClient",
+            "from app.main import app",
+            "with TestClient(app, headers={'X-Requested-With': 'StoryToon'}) as client:",
+            "    h = client.get('/health')",
+            "    assert h.status_code == 200 and h.json()['database'] == 'ok', h.text",
+            "    creds = {'email': 'boot@example.com', 'password': 'strong-password-123'}",
+            "    reg = client.post('/auth/register', json=creds)",
+            "    assert reg.status_code in (201, 409), reg.text",
+            "    if reg.status_code == 409:",
+            "        assert client.post('/auth/login', json=creds).status_code == 200",
+            "    c = client.get('/characters')",
+            "    assert c.status_code == 200 and len(c.json()) >= 2, c.text",
+        ]
     )
     for workdir in (REPO_ROOT, backend_dir):
         res = subprocess.run(  # noqa: S603

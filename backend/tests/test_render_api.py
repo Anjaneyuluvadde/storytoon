@@ -21,13 +21,20 @@ from app.services.render_jobs import LocalThreadJobRunner
 from app.services.tts import FakeTTSProvider
 
 
-def _make_settings(tmp_path: Path, *, fps: int = 30) -> Settings:
+def _make_settings(
+    tmp_path: Path,
+    *,
+    fps: int = 30,
+    app_env: str = "test",
+    enable_dev_public_media: bool = False,
+) -> Settings:
     storage_dir = tmp_path / "storage"
     for sub in ("audio", "timelines", "scenes", "output"):
         (storage_dir / sub).mkdir(parents=True, exist_ok=True)
     db_path = storage_dir / "render_api_test.db"
     return Settings(
-        app_env="test",
+        app_env=app_env,
+        enable_dev_public_media=enable_dev_public_media,
         database_url=f"sqlite:///{db_path.as_posix()}",
         assets_dir=REPO_ROOT / "assets",
         storage_dir=storage_dir,
@@ -35,6 +42,14 @@ def _make_settings(tmp_path: Path, *, fps: int = 30) -> Settings:
         tts_provider="fake",
         _env_file=None,
     )
+
+
+def _register_owner(client: TestClient) -> None:
+    resp = client.post(
+        "/auth/register",
+        json={"email": "render@example.com", "password": "strong-password-123"},
+    )
+    assert resp.status_code == 201
 
 
 def _init_db(settings: Settings) -> None:
@@ -199,7 +214,8 @@ def test_render_api_lifecycle_409_422_and_stale_invariant(tmp_path: Path) -> Non
     )
     app.state.render_job_runner = runner
 
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-Requested-With": "StoryToon"}) as client:
+        _register_owner(client)
         # 422 before analysis/voice/timeline.
         bad_proj = client.post(
             "/projects",
@@ -240,9 +256,9 @@ def test_render_api_lifecycle_409_422_and_stale_invariant(tmp_path: Path) -> Non
         assert body["scenes_done"] == 2
         assert body["scenes_total"] == 2
         assert body["is_stale"] is False
-        assert body["download_url"] == f"/media/storage/output/{project_id}_0123456789abcdef.mp4"
+        assert body["download_url"] == f"/projects/{project_id}/render/download"
 
-        # Download served cleanly from /media/storage/output/.
+        # Download served cleanly from /projects/{id}/render/download.
         dl = client.get(body["download_url"])
         assert dl.status_code == 200
         assert dl.content == b"FAKE_FINAL_MP4"
@@ -306,7 +322,8 @@ def test_render_cancel_and_startup_orphan_recovery(tmp_path: Path) -> None:
     )
     app.state.render_job_runner = runner
 
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-Requested-With": "StoryToon"}) as client:
+        _register_owner(client)
         # Recover ran on startup and swept orphan 77777.
         assert 77777 in killed_pids
 
@@ -345,7 +362,16 @@ def test_render_cancel_and_startup_orphan_recovery(tmp_path: Path) -> None:
 
 
 def test_output_media_endpoint_safety_guards(tmp_path: Path) -> None:
-    settings = _make_settings(tmp_path)
+    disabled_settings = _make_settings(tmp_path / "disabled")
+    _init_db(disabled_settings)
+    disabled_app = create_app(disabled_settings)
+    with TestClient(disabled_app) as disabled_client:
+        assert (
+            disabled_client.get(f"/media/storage/output/{uuid.uuid4()}_{'f' * 16}.mp4").status_code
+            == 404
+        )
+
+    settings = _make_settings(tmp_path, app_env="development", enable_dev_public_media=True)
     _init_db(settings)
 
     valid_name = f"{uuid.uuid4()}_{'f' * 16}.mp4"
@@ -418,7 +444,8 @@ def test_render_failure_names_scene_and_resumes_cleanly(tmp_path: Path) -> None:
         orphan_finder=lambda _active: [],
     )
 
-    with TestClient(app) as client:
+    with TestClient(app, headers={"X-Requested-With": "StoryToon"}) as client:
+        _register_owner(client)
         project_id, _ = _prepare_voiced_timeline_project(client)
 
         assert client.post(f"/projects/{project_id}/render", json={}).status_code == 202
@@ -447,5 +474,5 @@ def test_render_failure_names_scene_and_resumes_cleanly(tmp_path: Path) -> None:
             raise AssertionError("Expected resumed render to reach done.")
 
         assert done_body["scenes_done"] == 2
-        expected_url = f"/media/storage/output/{project_id}_fedcba9876543210.mp4"
+        expected_url = f"/projects/{project_id}/render/download"
         assert done_body["download_url"] == expected_url

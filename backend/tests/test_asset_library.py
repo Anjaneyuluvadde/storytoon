@@ -3,9 +3,11 @@ import shutil
 from pathlib import Path
 
 import pytest
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from alembic import command
 from app.config import REPO_ROOT, Settings
 from app.main import create_app
 from app.services.asset_library import (
@@ -31,14 +33,34 @@ def _lowest_opaque_row(png_path: Path) -> int:
         return int(bbox[3] - 1)
 
 
-def _test_app(assets_dir: Path) -> TestClient:
+def _test_app(assets_dir: Path, tmp_path: Path) -> TestClient:
+    storage_dir = tmp_path / "storage"
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    db_url = f"sqlite:///{(storage_dir / 'assets_test.db').as_posix()}"
+    backend_dir = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    cfg.set_main_option("storytoon.storage_dir", str(storage_dir))
+    command.upgrade(cfg, "head")
+
     settings = Settings(
         app_env="test",
-        database_url="postgresql+psycopg://storytoon:storytoon@localhost:5432/storytoon",
+        database_url=db_url,
         assets_dir=assets_dir,
+        storage_dir=storage_dir,
         _env_file=None,
     )
-    return TestClient(create_app(settings))
+    return TestClient(create_app(settings), headers={"X-Requested-With": "StoryToon"})
+
+
+def _auth_client(client: TestClient) -> TestClient:
+    reg = client.post(
+        "/auth/register",
+        json={"email": "assets@example.com", "password": "strong-password-123"},
+    )
+    assert reg.status_code == 201
+    return client
 
 
 def test_sample_library_loads_and_matches_foot_anchor_and_canvas() -> None:
@@ -168,9 +190,10 @@ def test_foot_anchor_and_overlay_size_mismatch_fail(tmp_path: Path) -> None:
         AssetLibrary.load(assets)
 
 
-def test_endpoints_return_relative_forward_slash_urls_only() -> None:
+def test_endpoints_return_relative_forward_slash_urls_only(tmp_path: Path) -> None:
     """GET /characters and GET /backgrounds return relative /media/assets/... URLs only."""
-    with _test_app(REPO_ROOT / "assets") as client:
+    with _test_app(REPO_ROOT / "assets", tmp_path) as client:
+        _auth_client(client)
         chars_resp = client.get("/characters")
         assert chars_resp.status_code == 200
         characters = chars_resp.json()
@@ -205,7 +228,8 @@ def test_media_assets_endpoint_serves_files_and_blocks_traversal(
     tmp_path: Path,
 ) -> None:
     """GET /media/assets serves valid files, 404s missing, and rejects traversal/escapes."""
-    with _test_app(REPO_ROOT / "assets") as client:
+    with _test_app(REPO_ROOT / "assets", tmp_path / "media_app") as client:
+        _auth_client(client)
         ok_resp = client.get("/media/assets/characters/ramu/poses/standing.png")
         assert ok_resp.status_code == 200
         assert ok_resp.headers["content-type"].startswith("image/png")
@@ -269,7 +293,8 @@ def test_media_assets_rejects_symlink_escape(
     with pytest.raises(UnsafeAssetPathError, match="escapes assets"):
         resolve_safe_asset_path(assets_root, "escape.txt")
 
-    with _test_app(assets_root) as client:
+    with _test_app(assets_root, tmp_path / "sym_app") as client:
+        _auth_client(client)
         resp = client.get("/media/assets/escape.txt")
         assert resp.status_code == 400
 
