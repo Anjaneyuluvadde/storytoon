@@ -119,33 +119,35 @@ export async function concatSceneClips(options: ConcatSceneClipsOptions): Promis
   fs.mkdirSync(outputDir, { recursive: true });
 
   const videoOnlyPaths: string[] = [];
-  for (let i = 0; i < options.scenes.length; i += 1) {
-    const clip = options.scenes[i]!;
-    const vOnlyPath = path.join(options.tempDir, `video_only_${i}.mp4`);
-    // Strip the AAC stream (and negative audio priming timestamps) before concat demuxing
-    // so video PTS/DTS stays strictly uniform at constant FPS starting at 0.000000s.
-    await runChildWithTimeout(
-      "ffmpeg",
-      [
-        "-y",
-        "-v",
-        "error",
-        "-i",
-        path.resolve(clip.clipPath),
-        "-an",
+  // Strip the AAC stream (and negative audio priming timestamps) in batched multi-output ffmpeg
+  // runs so video PTS/DTS stays strictly uniform at constant FPS starting at 0.000000s without
+  // spawning one process per scene or exceeding Windows command-line limits.
+  const stripBatchSize = 40;
+  for (let start = 0; start < options.scenes.length; start += stripBatchSize) {
+    const batch = options.scenes.slice(start, start + stripBatchSize);
+    const stripArgs: string[] = ["-y", "-v", "error"];
+    for (const clip of batch) {
+      stripArgs.push("-i", path.resolve(clip.clipPath));
+    }
+    for (let j = 0; j < batch.length; j += 1) {
+      const globalIdx = start + j;
+      const vOnlyPath = path.join(options.tempDir, `video_only_${globalIdx}.mp4`);
+      stripArgs.push(
+        "-map",
+        `${j}:v:0`,
         "-c:v",
         "copy",
         "-avoid_negative_ts",
         "make_zero",
         vOnlyPath,
-      ],
-      {
-        cwd: options.tempDir,
-        timeoutMs: 30_000,
-        signal: options.signal,
-      },
-    );
-    videoOnlyPaths.push(vOnlyPath);
+      );
+      videoOnlyPaths.push(vOnlyPath);
+    }
+    await runChildWithTimeout("ffmpeg", stripArgs, {
+      cwd: options.tempDir,
+      timeoutMs: Math.max(30_000, batch.length * 2_000),
+      signal: options.signal,
+    });
   }
 
   const videoListPath = path.join(options.tempDir, "video_concat.txt");

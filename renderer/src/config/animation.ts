@@ -16,7 +16,7 @@ export const RENDER_SAFETY_LIMITS = {
   draftWidth: 854,
   draftHeight: 480,
   defaultTimeoutMs: 180_000,
-  defaultCooldownSec: 0,
+  defaultCooldownSec: 5,
   maxCooldownSec: 60,
   defaultSceneCacheMaxMb: 2048,
   defaultMinFreeDiskMb: 1024,

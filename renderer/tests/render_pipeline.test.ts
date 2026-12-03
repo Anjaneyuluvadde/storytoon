@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,8 +17,10 @@ import {
   applyOutputRetention,
   assertSufficientDiskSpace,
   buildAudioConcatFilterScript,
+  concatSceneClips,
   DiskSpaceError,
   estimateRequiredDiskBytes,
+  type SceneClipInput,
 } from "../src/lib/concat.ts";
 import {
   deriveProjectOutputPath,
@@ -378,6 +381,7 @@ test("output path derivation, retention, disk guard, and audio filter math work 
     assert.match(filter.filterScript, /\[a0\]\[a1\]concat=n=2:v=0:a=1\[aout\]/);
 
     assert.equal(resolveMaxRenderWorkers(5, undefined), 2);
+    assert.equal(resolveRenderCooldownSec(undefined, undefined), 5);
     assert.equal(resolveRenderCooldownSec(undefined, "1.5"), 1.5);
     assert.throws(() => resolveRenderCooldownSec(-1, undefined));
   } finally {
@@ -438,6 +442,7 @@ test("renderProject handles retries, single bundle, allow-long guard, and cancel
       watermark: false,
       noMusic: false,
       noSfx: false,
+      cooldownSec: 0,
       rendererCodeHashOverride: "v1",
       prepareBundleFn: async () => {
         bundleCalls += 1;
@@ -573,7 +578,259 @@ test("renderProject handles retries, single bundle, allow-long guard, and cancel
         err instanceof SceneRenderError && err.sceneId === 2 && /Scene 2/.test(err.message),
     );
     assert.equal(fs.existsSync(outputFailPath), false);
+
+    // 5. Fixing scene 2 resumes from cached scene 1 and renders only scene 2.
+    let resumedAttempts = 0;
+    const resumed = await renderProject({
+      repoRoot,
+      rendererDir,
+      timelinePath,
+      timeline,
+      projectId: "projcancel",
+      outputPath: outputFailPath,
+      quality: "draft",
+      subtitles: false,
+      watermark: false,
+      noMusic: false,
+      noSfx: false,
+      cooldownSec: 0,
+      rendererCodeHashOverride: "v1",
+      prepareBundleFn: async () => ({
+        serveUrl: "memory://bundle",
+        stagingDir: "",
+        bundleOutDir: "",
+        cleanup: () => {},
+      }),
+      renderSceneWorkerFn: async ({ scene, tempOutputPath }) => {
+        resumedAttempts += 1;
+        assert.equal(scene.id, 2);
+        fs.writeFileSync(tempOutputPath, "CLIP_2_FIXED");
+      },
+      verifyClipFn: (clipPath) =>
+        fs.existsSync(clipPath) && fs.statSync(clipPath).size > 0
+          ? { valid: true, metadata: DUMMY_META }
+          : { valid: false, reason: "missing" },
+      concatClipsFn: async ({ outputPath: out }) => {
+        fs.writeFileSync(out, "FINAL_RESUMED_MP4");
+        return {
+          ...DUMMY_META,
+          nbFrames: timeline.total_frames,
+          nbReadFrames: timeline.total_frames,
+        };
+      },
+      getFreeDiskBytesFn: () => 50 * 1024 * 1024 * 1024,
+    });
+    assert.equal(resumedAttempts, 1);
+    assert.equal(resumed.cachedHits, 1);
+    assert.equal(resumed.renderedCount, 1);
+    assert.equal(fs.existsSync(outputFailPath), true);
   } finally {
     cleanup();
+  }
+});
+
+test("60-scene synthetic FFmpeg sync proof maintains exact frames, CFR, A/V duration, and tone onset", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "storytoon-sync-proof-"));
+  try {
+    const fps = 30;
+    const templateSpecs = [
+      { frames: 30, durSec: "1.0", tailSilenceSec: "0.3" },
+      { frames: 45, durSec: "1.5", tailSilenceSec: "0.8" },
+      { frames: 60, durSec: "2.0", tailSilenceSec: "1.3" },
+    ] as const;
+
+    const templatePaths: string[] = [];
+    for (const spec of templateSpecs) {
+      const tplPath = path.join(tmpDir, `tpl_${spec.frames}.mp4`);
+      execFileSync(
+        "ffmpeg",
+        [
+          "-y",
+          "-v",
+          "error",
+          "-f",
+          "lavfi",
+          "-i",
+          `color=c=black:s=64x64:r=${fps}:d=${spec.durSec}`,
+          "-f",
+          "lavfi",
+          "-i",
+          "anullsrc=r=48000:cl=stereo:d=0.3",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=f=440:r=48000:d=0.4",
+          "-f",
+          "lavfi",
+          "-i",
+          `anullsrc=r=48000:cl=stereo:d=${spec.tailSilenceSec}`,
+          "-filter_complex",
+          "[2:a]aformat=channel_layouts=stereo[tone];[1:a][tone][3:a]concat=n=3:v=0:a=1[aout]",
+          "-map",
+          "0:v:0",
+          "-map",
+          "[aout]",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "ultrafast",
+          "-pix_fmt",
+          "yuv420p",
+          "-colorspace",
+          "bt709",
+          "-color_primaries",
+          "bt709",
+          "-color_trc",
+          "bt709",
+          "-color_range",
+          "tv",
+          "-c:a",
+          "aac",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-b:a",
+          "128k",
+          tplPath,
+        ],
+        { windowsHide: true },
+      );
+      templatePaths.push(tplPath);
+    }
+
+    const sceneInputs: SceneClipInput[] = [];
+    const timelineScenes: TimelineScene[] = [];
+    const expectedToneStartSec: number[] = [];
+    let cursorFrame = 0;
+
+    for (let i = 0; i < 60; i += 1) {
+      const tplIdx = i % templateSpecs.length;
+      const spec = templateSpecs[tplIdx]!;
+      const clipPath = path.join(tmpDir, `scene_${String(i + 1).padStart(2, "0")}.mp4`);
+      fs.copyFileSync(templatePaths[tplIdx]!, clipPath);
+
+      const startFrame = cursorFrame;
+      const endFrame = startFrame + spec.frames;
+      expectedToneStartSec.push((startFrame + 9) / fps);
+      cursorFrame = endFrame;
+
+      sceneInputs.push({
+        sceneId: i + 1,
+        clipPath,
+        durationFrames: spec.frames,
+      });
+      timelineScenes.push({
+        id: i + 1,
+        start_frame: startFrame,
+        end_frame: endFrame,
+        duration_frames: spec.frames,
+        background: "backgrounds/bg1.png",
+        time_of_day: "day",
+        camera: "static",
+        music: null,
+        sfx: [],
+        characters: [],
+        lines: [],
+      });
+    }
+
+    const totalFrames = cursorFrame; // (30 + 45 + 60) * 20 = 2700 frames (90.0s)
+    const timeline: TimelineDocument = {
+      version: "1.0",
+      fps,
+      width: 64,
+      height: 64,
+      total_frames: totalFrames,
+      source_hash: "d".repeat(64),
+      scenes: timelineScenes,
+    };
+
+    const outputPath = path.join(tmpDir, "sync_60_final.mp4");
+    const concatTempDir = path.join(tmpDir, "concat_tmp");
+    const metadata = await concatSceneClips({
+      scenes: sceneInputs,
+      timeline,
+      expectedWidth: 64,
+      expectedHeight: 64,
+      outputPath,
+      tempDir: concatTempDir,
+    });
+
+    assert.equal(metadata.nbReadFrames, totalFrames);
+    assert.equal(metadata.rFrameRate, "30/1");
+    assert.equal(metadata.avgFrameRate, "30/1");
+    const avDiff = Math.abs(metadata.audioDurationSec - metadata.videoDurationSec);
+    assert.equal(avDiff <= 1 / fps, true, `A/V diff ${avDiff}s exceeded 1 frame`);
+
+    const pktJson = execFileSync(
+      "ffprobe",
+      [
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "packet=pts_time",
+        "-of",
+        "json",
+        outputPath,
+      ],
+      { encoding: "utf-8", windowsHide: true, maxBuffer: 10 * 1024 * 1024 },
+    );
+    const packets = (JSON.parse(pktJson) as { packets: Array<{ pts_time: string }> }).packets;
+    assert.equal(packets.length, totalFrames);
+    const ptsValues = packets.map((p) => Number(p.pts_time));
+    assert.equal(Math.abs(ptsValues[0]!) <= 0.001, true, `First PTS ${ptsValues[0]} != 0`);
+    const expectedStep = 1 / fps;
+    for (let i = 1; i < ptsValues.length; i += 1) {
+      const delta = ptsValues[i]! - ptsValues[i - 1]!;
+      assert.equal(
+        Math.abs(delta - expectedStep) <= 0.001,
+        true,
+        `Non-uniform PTS spacing at frame ${i}: delta=${delta}`,
+      );
+    }
+
+    const silenceProbe = spawnSync(
+      "ffmpeg",
+      [
+        "-v",
+        "info",
+        "-i",
+        outputPath,
+        "-af",
+        "silencedetect=noise=-35dB:d=0.25",
+        "-f",
+        "null",
+        "-",
+      ],
+      { encoding: "utf-8", windowsHide: true },
+    );
+    assert.equal(silenceProbe.status, 0);
+    const silenceEnds = [...silenceProbe.stderr.matchAll(/silence_end:\s*([0-9.]+)/g)].map((m) =>
+      Number(m[1]),
+    );
+    const toneOnsets = silenceEnds.filter((t) => t < metadata.videoDurationSec - 0.1);
+    assert.equal(
+      toneOnsets.length,
+      60,
+      `Expected 60 tone onsets from silencedetect, got ${toneOnsets.length} (all=${silenceEnds.length})`,
+    );
+
+    const maxDiffAllowed = 1 / fps;
+    for (const checkIdx of [0, 29, 59]) {
+      const observed = toneOnsets[checkIdx]!;
+      const expected = expectedToneStartSec[checkIdx]!;
+      const drift = Math.abs(observed - expected);
+      assert.equal(
+        drift <= maxDiffAllowed,
+        true,
+        `Scene ${checkIdx + 1} tone start drift ${drift.toFixed(4)}s > ${maxDiffAllowed.toFixed(4)}s ` +
+          `(observed=${observed.toFixed(4)}s, expected=${expected.toFixed(4)}s)`,
+      );
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
