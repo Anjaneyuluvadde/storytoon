@@ -43,6 +43,15 @@ class Settings(BaseSettings):
     max_scenes: int = Field(default=200, ge=1, le=5000)
     max_lines_per_scene: int = Field(default=100, ge=1, le=1000)
 
+    max_render_workers: int = Field(default=1, ge=1)
+    render_concurrency: int = Field(default=1, ge=1)
+    render_cooldown_sec: float = Field(default=0.0, ge=0.0, le=60.0)
+    scene_cache_max_mb: int = Field(default=2048, ge=16, le=65536)
+    min_free_disk_mb: int = Field(default=1024, ge=64, le=1048576)
+    output_retention_per_project: int = Field(default=5, ge=1, le=100)
+    render_scene_timeout_sec: int = Field(default=180, ge=30, le=3600)
+    render_stale_timeout_sec: int = Field(default=3600, ge=60, le=86400)
+
     llm_provider: Literal["anthropic", "gemini"] = "gemini"
     llm_model: str = DEFAULT_GEMINI_MODEL
     llm_max_output_tokens: int = Field(default=16000, ge=1, le=200000)
@@ -79,6 +88,11 @@ class Settings(BaseSettings):
         if not path.is_absolute():
             return (Path.cwd() / path).resolve()
         return path.resolve()
+
+    @field_validator("max_render_workers", "render_concurrency")
+    @classmethod
+    def _cap_render_parallelism(cls, value: int) -> int:
+        return min(2, value)
 
     @field_validator("video_fps")
     @classmethod

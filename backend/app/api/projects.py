@@ -15,8 +15,12 @@ from app.schemas.projects import (
     ProjectCreate,
     ProjectLanguage,
     ProjectResponse,
+    RenderProjectRequest,
+    RenderQuality,
+    RenderStatusResponse,
     TimelineResponse,
     VoiceProjectRequest,
+    build_output_download_url,
 )
 from app.schemas.timeline import TimelineDocument
 from app.services.analyzer import (
@@ -27,6 +31,11 @@ from app.services.analyzer import (
     redact_secret,
 )
 from app.services.asset_library import AssetLibrary
+from app.services.render_jobs import (
+    RenderAlreadyRunningError,
+    RenderJobRunner,
+    cast_render_status,
+)
 from app.services.scene_validator import parse_scene_document
 from app.services.timeline import (
     TimelineValidationError,
@@ -57,6 +66,79 @@ def _get_library(request: Request) -> AssetLibrary:
 
 def _get_db(request: Request) -> Iterator[Session]:
     yield from get_db_session(_get_settings(request))
+
+
+def _get_render_runner(request: Request) -> RenderJobRunner:
+    return cast(RenderJobRunner, request.app.state.render_job_runner)
+
+
+def _is_render_active(project: Project, settings: Settings) -> bool:
+    if project.render_status not in ("queued", "rendering"):
+        return False
+    stale_cutoff = utc_now() - timedelta(seconds=settings.render_stale_timeout_sec)
+    return project.updated_at > stale_cutoff
+
+
+def _compute_timeline_staleness(
+    project: Project,
+    library: AssetLibrary,
+    settings: Settings,
+) -> tuple[bool, TimelineDocument | None]:
+    if project.timeline_json is None:
+        return True, None
+    timeline = TimelineDocument.model_validate(project.timeline_json)
+    if project.voice_status != "voiced" or project.scene_json is None:
+        return True, timeline
+    scene_doc, parse_errors = parse_scene_document(project.scene_json)
+    if parse_errors or scene_doc is None:
+        return True, timeline
+    current_hash = compute_timeline_source_hash(scene_doc, library, settings)
+    return current_hash != timeline.source_hash, timeline
+
+
+def _compute_render_staleness(
+    project: Project,
+    timeline_is_stale: bool,
+    timeline: TimelineDocument | None,
+    settings: Settings,
+) -> bool:
+    if project.render_status != "done":
+        return False
+    if project.voice_status != "voiced" or timeline is None or timeline_is_stale:
+        return True
+    if timeline.source_hash != project.render_timeline_hash:
+        return True
+    download_url = build_output_download_url(project.render_output_key)
+    if download_url is None or project.render_output_key is None:
+        return True
+    filename = project.render_output_key.split("/", 1)[1]
+    output_file = (settings.storage_dir / "output" / filename).resolve()
+    return not output_file.is_file()
+
+
+def _build_render_status_response(
+    project: Project,
+    library: AssetLibrary,
+    settings: Settings,
+) -> RenderStatusResponse:
+    timeline_stale, timeline = _compute_timeline_staleness(project, library, settings)
+    is_stale = _compute_render_staleness(project, timeline_stale, timeline, settings)
+    download_url = None if is_stale else build_output_download_url(project.render_output_key)
+    quality = cast(
+        RenderQuality | None,
+        project.render_quality if project.render_quality in ("draft", "final") else None,
+    )
+    return RenderStatusResponse(
+        project_id=project.id,
+        state=cast_render_status(project.render_status),
+        quality=quality,
+        scenes_done=project.render_scenes_done,
+        scenes_total=project.render_scenes_total,
+        error=project.render_error,
+        download_key=project.render_output_key,
+        download_url=download_url,
+        is_stale=is_stale,
+    )
 
 
 @router.post("", response_model=ProjectResponse, status_code=201)
@@ -130,6 +212,12 @@ def analyze_project(
         raise HTTPException(status_code=404, detail="Project not found.")
 
     now = utc_now()
+    if _is_render_active(project, settings):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot re-analyze project while a video render is in progress.",
+        )
+
     stale_cutoff = now - timedelta(seconds=settings.analyzing_stale_timeout_sec)
     claim_stmt = (
         update(Project)
@@ -223,6 +311,11 @@ def voice_project(
         raise HTTPException(status_code=404, detail="Project not found.")
 
     now = utc_now()
+    if _is_render_active(project, settings):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot re-voice project while a video render is in progress.",
+        )
     stale_cutoff = now - timedelta(seconds=settings.voicing_stale_timeout_sec)
     if project.voice_status == "voicing" and project.updated_at > stale_cutoff:
         raise HTTPException(
@@ -353,6 +446,11 @@ def build_project_timeline(
     project = db.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found.")
+    if _is_render_active(project, settings):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot rebuild timeline while a video render is in progress.",
+        )
 
     if project.voice_status != "voiced":
         raise HTTPException(
@@ -410,15 +508,9 @@ def get_project_timeline(
     if project.timeline_json is None:
         raise HTTPException(status_code=404, detail="Project has no timeline yet.")
 
-    timeline = TimelineDocument.model_validate(project.timeline_json)
-    is_stale = project.voice_status != "voiced" or project.scene_json is None
-    if not is_stale and project.scene_json is not None:
-        scene_doc, parse_errors = parse_scene_document(project.scene_json)
-        if parse_errors or scene_doc is None:
-            is_stale = True
-        else:
-            current_hash = compute_timeline_source_hash(scene_doc, library, settings)
-            is_stale = current_hash != timeline.source_hash
+    is_stale, timeline = _compute_timeline_staleness(project, library, settings)
+    if timeline is None:
+        raise HTTPException(status_code=404, detail="Project has no timeline yet.")
 
     snapshot_rel = timeline_snapshot_rel_key(project.id)
     snapshot_error: str | None = None
@@ -461,3 +553,131 @@ def get_project_timeline(
         is_stale=is_stale,
         error=snapshot_error,
     )
+
+
+@router.post("/{project_id}/render", response_model=RenderStatusResponse, status_code=202)
+def render_project(
+    project_id: uuid.UUID,
+    request: Request,
+    payload: RenderProjectRequest | None = None,
+    db: Session = Depends(_get_db),
+) -> RenderStatusResponse:
+    """Queue and run a video render asynchronously via the configured RenderJobRunner."""
+    settings = _get_settings(request)
+    library = _get_library(request)
+    runner = _get_render_runner(request)
+    options = payload or RenderProjectRequest()
+
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    if runner.is_running(project.id) or _is_render_active(project, settings):
+        raise HTTPException(
+            status_code=409,
+            detail="Project render is already in progress.",
+        )
+
+    if project.voice_status != "voiced":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Project must have voice_status='voiced' before rendering "
+                f"(current voice_status: {project.voice_status})."
+            ),
+        )
+    if project.timeline_json is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Project has no timeline. Build it first with POST /projects/{id}/timeline.",
+        )
+
+    timeline_stale, timeline = _compute_timeline_staleness(project, library, settings)
+    if timeline is None or timeline_stale:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Project timeline is missing or stale. Rebuild it with "
+                "POST /projects/{id}/timeline before rendering."
+            ),
+        )
+
+    if options.quality == "final" and not options.allow_long:
+        pixel_ratio = (timeline.width * timeline.height) / (1920 * 1080)
+        estimated_sec = 57.0 + timeline.total_frames * 0.406 * pixel_ratio
+        if estimated_sec > 3600.0:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Estimated final render duration ({estimated_sec / 60:.1f} min) exceeds "
+                    "60 minutes. Pass allow_long=true to override."
+                ),
+            )
+
+    try:
+        snapshot_file = write_timeline_atomic(timeline, project.id, settings.storage_dir)
+    except TimelineValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        runner.start_render(
+            project_id=project.id,
+            timeline_path=snapshot_file,
+            timeline_source_hash=timeline.source_hash,
+            scenes_total=len(timeline.scenes),
+            options=options,
+        )
+    except RenderAlreadyRunningError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    db.expire_all()
+    refreshed = db.get(Project, project_id)
+    if refreshed is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _build_render_status_response(refreshed, library, settings)
+
+
+@router.post("/{project_id}/render/cancel", response_model=RenderStatusResponse)
+def cancel_project_render(
+    project_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(_get_db),
+) -> RenderStatusResponse:
+    """Cancel an active project render, kill its process tree, and keep finished clips."""
+    settings = _get_settings(request)
+    library = _get_library(request)
+    runner = _get_render_runner(request)
+
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    cancelled = runner.cancel_render(project.id)
+    if not cancelled:
+        raise HTTPException(
+            status_code=409,
+            detail="No active render job to cancel for this project.",
+        )
+
+    db.expire_all()
+    refreshed = db.get(Project, project_id)
+    if refreshed is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _build_render_status_response(refreshed, library, settings)
+
+
+@router.get("/{project_id}/render", response_model=RenderStatusResponse)
+def get_project_render(
+    project_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(_get_db),
+) -> RenderStatusResponse:
+    """Return current render state, progress, error message, download key, and staleness."""
+    settings = _get_settings(request)
+    library = _get_library(request)
+
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    return _build_render_status_response(project, library, settings)

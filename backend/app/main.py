@@ -10,8 +10,10 @@ from pydantic import BaseModel
 from app.api.assets import router as assets_router
 from app.api.projects import router as projects_router
 from app.config import Settings, get_settings
+from app.db import get_session_factory
 from app.health import HealthState, check_health
 from app.services.asset_library import AssetLibrary
+from app.services.render_jobs import LocalThreadJobRunner, safe_recover_stale_renders
 
 
 class HealthResponse(BaseModel):
@@ -33,7 +35,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
         app_instance.state.asset_library = AssetLibrary.load(resolved_settings.assets_dir)
-        yield
+        if getattr(app_instance.state, "render_job_runner", None) is None:
+            app_instance.state.render_job_runner = LocalThreadJobRunner(
+                settings=resolved_settings,
+                session_factory=get_session_factory(resolved_settings),
+            )
+        safe_recover_stale_renders(app_instance.state.render_job_runner, resolved_settings)
+        try:
+            yield
+        finally:
+            runner = getattr(app_instance.state, "render_job_runner", None)
+            if runner is not None:
+                runner.shutdown()
 
     application = FastAPI(
         title="StoryToon API",

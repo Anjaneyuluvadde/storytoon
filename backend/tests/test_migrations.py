@@ -40,6 +40,14 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
             "selected_characters",
             "status",
             "voice_status",
+            "render_status",
+            "render_quality",
+            "render_scenes_done",
+            "render_scenes_total",
+            "render_output_key",
+            "render_timeline_hash",
+            "render_error",
+            "render_pid",
             "scene_json",
             "timeline_json",
             "warnings",
@@ -47,6 +55,17 @@ def test_alembic_upgrade_head_and_downgrade_base(tmp_path: Path) -> None:
             "created_at",
             "updated_at",
         } <= col_names
+    finally:
+        engine.dispose()
+
+    command.downgrade(cfg, "0002_add_project_voice_status")
+    engine = create_db_engine(db_url, storage_dir=tmp_path)
+    try:
+        inspector = inspect(engine)
+        col_names_v2 = {col["name"] for col in inspector.get_columns("projects")}
+        assert "voice_status" in col_names_v2
+        assert "render_status" not in col_names_v2
+        assert "render_pid" not in col_names_v2
     finally:
         engine.dispose()
 

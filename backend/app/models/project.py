@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Dialect, String, Text, TypeDecorator, Uuid
+from sqlalchemy import JSON, DateTime, Dialect, Integer, String, Text, TypeDecorator, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -52,6 +52,20 @@ class Project(Base):
     selected_characters: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     voice_status: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
+    render_status: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
+    render_quality: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+    render_scenes_done: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    render_scenes_total: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    render_output_key: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    render_timeline_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None
+    )
+    render_error: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    render_pid: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     scene_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     timeline_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     warnings: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

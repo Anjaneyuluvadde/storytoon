@@ -10,8 +10,13 @@ from app.schemas.timeline import TimelineDocument
 ProjectLanguage = Literal["auto", "hi", "en"]
 ProjectStatus = Literal["draft", "analyzing", "analyzed", "needs_review", "failed"]
 VoiceStatus = Literal["draft", "voicing", "voiced", "voice_failed"]
+RenderStatus = Literal["queued", "rendering", "done", "failed", "cancelled"]
+RenderQuality = Literal["draft", "final"]
 
 _AUDIO_KEY_PATTERN = re.compile(r"^audio/[0-9a-f]{64}\.wav$")
+_OUTPUT_KEY_PATTERN = re.compile(
+    r"^output/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9a-f]{16}\.mp4$"
+)
 
 
 class ProjectCreate(BaseModel):
@@ -93,6 +98,12 @@ class ProjectResponse(BaseModel):
     selected_characters: list[str]
     status: ProjectStatus
     voice_status: VoiceStatus | None = None
+    render_status: RenderStatus | None = None
+    render_quality: RenderQuality | None = None
+    render_scenes_done: int = 0
+    render_scenes_total: int = 0
+    render_output_key: str | None = None
+    render_error: str | None = None
     scene_json: dict[str, Any] | None = None
     audio_urls: dict[str, str] = Field(default_factory=dict)
     timeline_json: dict[str, Any] | None = None
@@ -116,3 +127,38 @@ class TimelineResponse(BaseModel):
     snapshot_path: str
     is_stale: bool
     error: str | None = None
+
+
+class RenderProjectRequest(BaseModel):
+    """Optional configuration payload for POST /projects/{id}/render."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quality: RenderQuality = "draft"
+    subtitles: bool = False
+    watermark: bool = False
+    no_music: bool = False
+    no_sfx: bool = False
+    allow_long: bool = False
+
+
+class RenderStatusResponse(BaseModel):
+    """API representation of a project's video render state, progress, and download key."""
+
+    project_id: uuid.UUID
+    state: RenderStatus | None = None
+    quality: RenderQuality | None = None
+    scenes_done: int = 0
+    scenes_total: int = 0
+    error: str | None = None
+    download_key: str | None = None
+    download_url: str | None = None
+    is_stale: bool = False
+
+
+def build_output_download_url(output_key: str | None) -> str | None:
+    """Build relative /media/storage/output/<filename> URL from a validated output key."""
+    if not isinstance(output_key, str) or not _OUTPUT_KEY_PATTERN.match(output_key):
+        return None
+    filename = output_key.split("/", 1)[1]
+    return f"/media/storage/output/{filename}"

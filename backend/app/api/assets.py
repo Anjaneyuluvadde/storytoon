@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request
@@ -14,6 +15,9 @@ from app.services.asset_library import (
 
 router = APIRouter(tags=["assets"])
 AUDIO_FILENAME_PATTERN = re.compile(r"^[0-9a-f]{64}\.wav$")
+OUTPUT_FILENAME_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9a-f]{16}\.mp4$"
+)
 
 
 def _get_library(request: Request) -> AssetLibrary:
@@ -57,29 +61,63 @@ async def get_asset_media(path: str, request: Request) -> FileResponse:
     return FileResponse(path=resolved)
 
 
-@router.get("/media/storage/audio/{filename:path}")
-async def get_voiced_audio_media(filename: str, request: Request) -> FileResponse:
-    """Serve normalized voiced WAV files strictly matching [0-9a-f]{64}.wav."""
+def _resolve_strict_storage_file(
+    *,
+    request: Request,
+    subdir: str,
+    filename: str,
+    pattern: re.Pattern[str],
+    invalid_detail: str,
+    missing_detail: str,
+) -> Path:
     raw_path = request.scope.get("raw_path")
     if isinstance(raw_path, bytes):
         raw_text = raw_path.decode("utf-8", errors="ignore")
         if "%2e" in raw_text.lower() or ".." in raw_text or "\\" in raw_text:
-            raise HTTPException(status_code=400, detail="Invalid audio filename.")
+            raise HTTPException(status_code=400, detail=invalid_detail)
 
-    if not AUDIO_FILENAME_PATTERN.match(filename):
-        raise HTTPException(status_code=400, detail="Invalid audio filename.")
+    if not pattern.match(filename):
+        raise HTTPException(status_code=400, detail=invalid_detail)
 
     settings = _get_settings(request)
-    audio_dir = (settings.storage_dir / "audio").resolve()
-    candidate = audio_dir / filename
+    target_dir = (settings.storage_dir / subdir).resolve()
+    candidate = target_dir / filename
     if candidate.is_symlink():
-        raise HTTPException(status_code=400, detail="Invalid audio filename.")
+        raise HTTPException(status_code=400, detail=invalid_detail)
 
     resolved = candidate.resolve()
-    if resolved.parent != audio_dir:
-        raise HTTPException(status_code=400, detail="Invalid audio filename.")
+    if resolved.parent != target_dir:
+        raise HTTPException(status_code=400, detail=invalid_detail)
 
     if not resolved.is_file():
-        raise HTTPException(status_code=404, detail="Audio file not found.")
+        raise HTTPException(status_code=404, detail=missing_detail)
 
+    return resolved
+
+
+@router.get("/media/storage/audio/{filename:path}")
+async def get_voiced_audio_media(filename: str, request: Request) -> FileResponse:
+    """Serve normalized voiced WAV files strictly matching [0-9a-f]{64}.wav."""
+    resolved = _resolve_strict_storage_file(
+        request=request,
+        subdir="audio",
+        filename=filename,
+        pattern=AUDIO_FILENAME_PATTERN,
+        invalid_detail="Invalid audio filename.",
+        missing_detail="Audio file not found.",
+    )
     return FileResponse(path=resolved, media_type="audio/wav")
+
+
+@router.get("/media/storage/output/{filename:path}")
+async def get_rendered_output_media(filename: str, request: Request) -> FileResponse:
+    """Serve rendered MP4 files strictly matching <uuid>_<16-hex>.mp4."""
+    resolved = _resolve_strict_storage_file(
+        request=request,
+        subdir="output",
+        filename=filename,
+        pattern=OUTPUT_FILENAME_PATTERN,
+        invalid_detail="Invalid output video filename.",
+        missing_detail="Rendered video not found.",
+    )
+    return FileResponse(path=resolved, media_type="video/mp4")
