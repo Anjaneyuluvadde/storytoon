@@ -7,7 +7,12 @@ from fastapi.responses import FileResponse
 
 from app.config import Settings
 from app.models.user import User
-from app.schemas.assets import BackgroundResponse, CharacterResponse
+from app.schemas.assets import (
+    BackgroundResponse,
+    CharacterResponse,
+    MusicResponse,
+    SfxResponse,
+)
 from app.services.asset_library import (
     AssetLibrary,
     UnsafeAssetPathError,
@@ -58,6 +63,39 @@ def list_backgrounds(
 ) -> list[BackgroundResponse]:
     """List built-in and current-user custom backgrounds."""
     return _ensure_user_library(_get_library(request), current_user).list_backgrounds()
+
+
+@router.get("/music", response_model=list[MusicResponse])
+def list_music(
+    request: Request,
+    _current_user: User = Depends(get_current_user),
+) -> list[MusicResponse]:
+    """List built-in background music tracks with relative media URLs."""
+    return [
+        MusicResponse(
+            tag=item.tag,
+            description=item.description,
+            mood=item.mood,
+            url=f"/media/assets/music/{item.file}",
+        )
+        for item in _get_library(request).list_music()
+    ]
+
+
+@router.get("/sfx", response_model=list[SfxResponse])
+def list_sfx(
+    request: Request,
+    _current_user: User = Depends(get_current_user),
+) -> list[SfxResponse]:
+    """List built-in sound effects with relative media URLs."""
+    return [
+        SfxResponse(
+            tag=item.tag,
+            description=item.description,
+            url=f"/media/assets/sfx/{item.file}",
+        )
+        for item in _get_library(request).list_sfx()
+    ]
 
 
 @router.post("/characters/upload", status_code=201, response_model=CharacterResponse)

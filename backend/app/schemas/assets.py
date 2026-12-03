@@ -127,3 +127,20 @@ class BackgroundResponse(BaseModel):
     time_of_day: Literal["day", "evening", "night", "indoor"]
     indoor_outdoor: Literal["indoor", "outdoor"]
     url: str
+
+
+class MusicResponse(BaseModel):
+    """Public API representation of a music track with relative media URL."""
+
+    tag: str
+    description: str
+    mood: str
+    url: str
+
+
+class SfxResponse(BaseModel):
+    """Public API representation of a sound effect with relative media URL."""
+
+    tag: str
+    description: str
+    url: str

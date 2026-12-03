@@ -1,0 +1,3099 @@
+{
+  "components": {
+    "schemas": {
+      "BackgroundResponse": {
+        "description": "Public API representation of a background with relative media URL.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "indoor_outdoor": {
+            "enum": [
+              "indoor",
+              "outdoor"
+            ],
+            "title": "Indoor Outdoor",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "time_of_day": {
+            "enum": [
+              "day",
+              "evening",
+              "night",
+              "indoor"
+            ],
+            "title": "Time Of Day",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "description",
+          "time_of_day",
+          "indoor_outdoor",
+          "url"
+        ],
+        "title": "BackgroundResponse",
+        "type": "object"
+      },
+      "Body_upload_background_backgrounds_upload_post": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "indoor_outdoor": {
+            "default": "outdoor",
+            "enum": [
+              "indoor",
+              "outdoor"
+            ],
+            "title": "Indoor Outdoor",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "time_of_day": {
+            "default": "day",
+            "enum": [
+              "day",
+              "evening",
+              "night",
+              "indoor"
+            ],
+            "title": "Time Of Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "description",
+          "file"
+        ],
+        "title": "Body_upload_background_backgrounds_upload_post",
+        "type": "object"
+      },
+      "Body_upload_character_characters_upload_post": {
+        "properties": {
+          "azure_voice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Azure Voice Id"
+          },
+          "default_pose": {
+            "default": "standing",
+            "title": "Default Pose",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "elevenlabs_voice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elevenlabs Voice Id"
+          },
+          "expression_angry": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expression Angry"
+          },
+          "expression_happy": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expression Happy"
+          },
+          "expression_neutral": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Expression Neutral",
+            "type": "string"
+          },
+          "expression_sad": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expression Sad"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mouth_closed": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mouth Closed"
+          },
+          "mouth_open": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mouth Open"
+          },
+          "pose_sitting": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose Sitting"
+          },
+          "pose_standing": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Pose Standing",
+            "type": "string"
+          },
+          "pose_walking": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose Walking"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "pose_standing",
+          "expression_neutral"
+        ],
+        "title": "Body_upload_character_characters_upload_post",
+        "type": "object"
+      },
+      "Camera": {
+        "description": "Allowed camera motion presets for a scene.",
+        "enum": [
+          "static",
+          "slow_zoom_in",
+          "slow_zoom_out",
+          "pan_left",
+          "pan_right"
+        ],
+        "title": "Camera",
+        "type": "string"
+      },
+      "CharacterResponse": {
+        "description": "Public API representation of a character with relative media URLs.",
+        "properties": {
+          "default_pose": {
+            "title": "Default Pose",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "expressions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Expressions",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mouth_closed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mouth Closed"
+          },
+          "mouth_open": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mouth Open"
+          },
+          "poses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Poses",
+            "type": "object"
+          },
+          "voices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VoiceConfig"
+            },
+            "propertyNames": {
+              "enum": [
+                "azure",
+                "elevenlabs"
+              ]
+            },
+            "title": "Voices",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "voices",
+          "default_pose",
+          "poses",
+          "expressions"
+        ],
+        "title": "CharacterResponse",
+        "type": "object"
+      },
+      "Emotion": {
+        "description": "Allowed dialogue emotions mapped to character expressions.",
+        "enum": [
+          "neutral",
+          "happy",
+          "angry",
+          "sad",
+          "surprised"
+        ],
+        "title": "Emotion",
+        "type": "string"
+      },
+      "GenerateProjectRequest": {
+        "additionalProperties": false,
+        "description": "Optional configuration payload for POST /projects/{id}/generate.",
+        "properties": {
+          "allow_long": {
+            "default": false,
+            "title": "Allow Long",
+            "type": "boolean"
+          },
+          "allow_needs_review": {
+            "default": false,
+            "title": "Allow Needs Review",
+            "type": "boolean"
+          },
+          "no_music": {
+            "default": false,
+            "title": "No Music",
+            "type": "boolean"
+          },
+          "no_sfx": {
+            "default": false,
+            "title": "No Sfx",
+            "type": "boolean"
+          },
+          "quality": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "final"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "subtitles": {
+            "default": false,
+            "title": "Subtitles",
+            "type": "boolean"
+          },
+          "watermark": {
+            "default": false,
+            "title": "Watermark",
+            "type": "boolean"
+          }
+        },
+        "title": "GenerateProjectRequest",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "description": "Response model for /health.",
+        "properties": {
+          "app": {
+            "enum": [
+              "ok",
+              "unavailable",
+              "not_configured"
+            ],
+            "title": "App",
+            "type": "string"
+          },
+          "database": {
+            "enum": [
+              "ok",
+              "unavailable",
+              "not_configured"
+            ],
+            "title": "Database",
+            "type": "string"
+          },
+          "redis": {
+            "enum": [
+              "ok",
+              "unavailable",
+              "not_configured"
+            ],
+            "title": "Redis",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "database",
+          "redis"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "description": "User login payload.",
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "LogoutResponse": {
+        "description": "Response returned on logout.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "title": "LogoutResponse",
+        "type": "object"
+      },
+      "MusicResponse": {
+        "description": "Public API representation of a music track with relative media URL.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "mood": {
+            "title": "Mood",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "description",
+          "mood",
+          "url"
+        ],
+        "title": "MusicResponse",
+        "type": "object"
+      },
+      "Position": {
+        "description": "Allowed horizontal character placement slots in a scene.",
+        "enum": [
+          "left",
+          "center",
+          "right"
+        ],
+        "title": "Position",
+        "type": "string"
+      },
+      "ProjectCreate": {
+        "additionalProperties": false,
+        "description": "Request payload for creating a StoryToon project.",
+        "properties": {
+          "language": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "hi",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "script": {
+            "minLength": 1,
+            "title": "Script",
+            "type": "string"
+          },
+          "selected_characters": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Selected Characters",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "script",
+          "selected_characters"
+        ],
+        "title": "ProjectCreate",
+        "type": "object"
+      },
+      "ProjectListResponse": {
+        "description": "Paginated list of user-owned projects.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ProjectListResponse",
+        "type": "object"
+      },
+      "ProjectResponse": {
+        "description": "Public API representation of a stored project.",
+        "properties": {
+          "audio_urls": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Audio Urls",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "job_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Error"
+          },
+          "job_percent": {
+            "default": 0,
+            "title": "Job Percent",
+            "type": "integer"
+          },
+          "job_stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "analyzing",
+                  "voicing",
+                  "building_timeline",
+                  "rendering_scenes",
+                  "concatenating",
+                  "done",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Stage"
+          },
+          "job_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Type"
+          },
+          "language": {
+            "enum": [
+              "auto",
+              "hi",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "render_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Error"
+          },
+          "render_output_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Output Key"
+          },
+          "render_quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "final"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Quality"
+          },
+          "render_scenes_done": {
+            "default": 0,
+            "title": "Render Scenes Done",
+            "type": "integer"
+          },
+          "render_scenes_total": {
+            "default": 0,
+            "title": "Render Scenes Total",
+            "type": "integer"
+          },
+          "render_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "rendering",
+                  "done",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Status"
+          },
+          "scene_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Json"
+          },
+          "script": {
+            "title": "Script",
+            "type": "string"
+          },
+          "selected_characters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Characters",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "analyzing",
+              "analyzed",
+              "needs_review",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "timeline_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeline Json"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "voice_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "voicing",
+                  "voiced",
+                  "voice_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Status"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "title",
+          "script",
+          "language",
+          "selected_characters",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProjectResponse",
+        "type": "object"
+      },
+      "ProjectScenesUpdate": {
+        "additionalProperties": false,
+        "description": "Request payload for PUT /projects/{id}/scenes.",
+        "properties": {
+          "scenes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "minItems": 1,
+            "title": "Scenes",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "scenes"
+        ],
+        "title": "ProjectScenesUpdate",
+        "type": "object"
+      },
+      "ProjectStatusResponse": {
+        "description": "Unified job & pipeline status response for GET /projects/{id}/status and generate/cancel.",
+        "properties": {
+          "analysis_status": {
+            "enum": [
+              "draft",
+              "analyzing",
+              "analyzed",
+              "needs_review",
+              "failed"
+            ],
+            "title": "Analysis Status",
+            "type": "string"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Url"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "is_stale": {
+            "default": false,
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "job_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Type"
+          },
+          "percent": {
+            "default": 0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "render_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "rendering",
+                  "done",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Status"
+          },
+          "scenes_done": {
+            "default": 0,
+            "title": "Scenes Done",
+            "type": "integer"
+          },
+          "scenes_total": {
+            "default": 0,
+            "title": "Scenes Total",
+            "type": "integer"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "analyzing",
+                  "voicing",
+                  "building_timeline",
+                  "rendering_scenes",
+                  "concatenating",
+                  "done",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "voice_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "voicing",
+                  "voiced",
+                  "voice_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Status"
+          }
+        },
+        "required": [
+          "project_id",
+          "analysis_status"
+        ],
+        "title": "ProjectStatusResponse",
+        "type": "object"
+      },
+      "ProjectUpdate": {
+        "additionalProperties": false,
+        "description": "Request payload for updating a project's title, script, language, or characters.",
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "hi",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "script": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script"
+          },
+          "selected_characters": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Characters"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ProjectUpdate",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "description": "User registration payload.",
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "RegisterRequest",
+        "type": "object"
+      },
+      "RenderProjectRequest": {
+        "additionalProperties": false,
+        "description": "Optional configuration payload for POST /projects/{id}/render.",
+        "properties": {
+          "allow_long": {
+            "default": false,
+            "title": "Allow Long",
+            "type": "boolean"
+          },
+          "no_music": {
+            "default": false,
+            "title": "No Music",
+            "type": "boolean"
+          },
+          "no_sfx": {
+            "default": false,
+            "title": "No Sfx",
+            "type": "boolean"
+          },
+          "quality": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "final"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "subtitles": {
+            "default": false,
+            "title": "Subtitles",
+            "type": "boolean"
+          },
+          "watermark": {
+            "default": false,
+            "title": "Watermark",
+            "type": "boolean"
+          }
+        },
+        "title": "RenderProjectRequest",
+        "type": "object"
+      },
+      "RenderStatusResponse": {
+        "description": "API representation of a project's video render state, progress, and download key.",
+        "properties": {
+          "download_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Key"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Url"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "is_stale": {
+            "default": false,
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "draft",
+                  "final"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "scenes_done": {
+            "default": 0,
+            "title": "Scenes Done",
+            "type": "integer"
+          },
+          "scenes_total": {
+            "default": 0,
+            "title": "Scenes Total",
+            "type": "integer"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "rendering",
+                  "done",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "RenderStatusResponse",
+        "type": "object"
+      },
+      "SfxResponse": {
+        "description": "Public API representation of a sound effect with relative media URL.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "description",
+          "url"
+        ],
+        "title": "SfxResponse",
+        "type": "object"
+      },
+      "TimeOfDay": {
+        "description": "Allowed lighting / time-of-day categories for a scene.",
+        "enum": [
+          "day",
+          "evening",
+          "night",
+          "indoor"
+        ],
+        "title": "TimeOfDay",
+        "type": "string"
+      },
+      "TimelineCharacter": {
+        "additionalProperties": false,
+        "description": "Character visual assignment with pre-resolved assets-relative PNG keys.",
+        "properties": {
+          "expression": {
+            "minLength": 1,
+            "title": "Expression",
+            "type": "string"
+          },
+          "expression_path": {
+            "description": "Assets-relative forward-slash PNG key for the character's initial expression.",
+            "title": "Expression Path",
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "mouth_closed_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional assets-relative forward-slash PNG key for closed mouth overlay.",
+            "title": "Mouth Closed Path"
+          },
+          "mouth_open_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional assets-relative forward-slash PNG key for open mouth overlay.",
+            "title": "Mouth Open Path"
+          },
+          "pose": {
+            "minLength": 1,
+            "title": "Pose",
+            "type": "string"
+          },
+          "pose_path": {
+            "description": "Assets-relative forward-slash PNG key for the character's initial pose.",
+            "title": "Pose Path",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/Position"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "pose",
+          "expression",
+          "pose_path",
+          "expression_path"
+        ],
+        "title": "TimelineCharacter",
+        "type": "object"
+      },
+      "TimelineDocument": {
+        "additionalProperties": false,
+        "description": "Root frame-exact timeline contract consumed by Remotion and FFmpeg pipelines.\n\nFrame conventions:\n- Scene `start_frame` and `end_frame` (exclusive) are global positions in the final video.\n- Dialogue line `start_frame` and `end_frame` (exclusive) are scene-local within each scene.\n- Scenes are contiguous back-to-back (`scene[i].start_frame == scene[i-1].end_frame`).",
+        "properties": {
+          "fps": {
+            "enum": [
+              24,
+              25,
+              30,
+              50,
+              60
+            ],
+            "title": "Fps",
+            "type": "integer"
+          },
+          "height": {
+            "maximum": 4320.0,
+            "minimum": 240.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineScene"
+            },
+            "minItems": 1,
+            "title": "Scenes",
+            "type": "array"
+          },
+          "source_hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Hash",
+            "type": "string"
+          },
+          "total_frames": {
+            "exclusiveMinimum": 0.0,
+            "title": "Total Frames",
+            "type": "integer"
+          },
+          "version": {
+            "const": "1.0",
+            "default": "1.0",
+            "title": "Version",
+            "type": "string"
+          },
+          "width": {
+            "maximum": 7680.0,
+            "minimum": 320.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fps",
+          "width",
+          "height",
+          "total_frames",
+          "source_hash",
+          "scenes"
+        ],
+        "title": "TimelineDocument",
+        "type": "object"
+      },
+      "TimelineLine": {
+        "additionalProperties": false,
+        "description": "Single spoken or narrated dialogue line with scene-local frame timings.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "action_pose_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resolved assets-relative PNG key for speaker's line action pose when action is set.",
+            "title": "Action Pose Path"
+          },
+          "audio_path": {
+            "description": "Storage-relative forward-slash key matching audio/<64-hex>.wav.",
+            "title": "Audio Path",
+            "type": "string"
+          },
+          "duration_frames": {
+            "description": "Line frame count (end_frame - start_frame).",
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Frames",
+            "type": "integer"
+          },
+          "duration_sec": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Sec",
+            "type": "number"
+          },
+          "emotion": {
+            "$ref": "#/components/schemas/Emotion"
+          },
+          "emotion_expression_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resolved assets-relative PNG key for speaker's line emotion expression, or null for narrator.",
+            "title": "Emotion Expression Path"
+          },
+          "end_frame": {
+            "description": "Scene-local exclusive end frame within the containing scene.",
+            "exclusiveMinimum": 0.0,
+            "title": "End Frame",
+            "type": "integer"
+          },
+          "speaker": {
+            "minLength": 1,
+            "title": "Speaker",
+            "type": "string"
+          },
+          "start_frame": {
+            "description": "Scene-local inclusive start frame within the containing scene.",
+            "minimum": 0.0,
+            "title": "Start Frame",
+            "type": "integer"
+          },
+          "subtitle": {
+            "description": "Dialogue text passed strictly for subtitle rendering.",
+            "minLength": 1,
+            "title": "Subtitle",
+            "type": "string"
+          }
+        },
+        "required": [
+          "speaker",
+          "emotion",
+          "subtitle",
+          "audio_path",
+          "duration_sec",
+          "start_frame",
+          "end_frame",
+          "duration_frames"
+        ],
+        "title": "TimelineLine",
+        "type": "object"
+      },
+      "TimelineResponse": {
+        "description": "API representation of a project's authoritative timeline and disk snapshot status.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "is_stale": {
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "snapshot_path": {
+            "title": "Snapshot Path",
+            "type": "string"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/TimelineDocument"
+          }
+        },
+        "required": [
+          "project_id",
+          "timeline",
+          "snapshot_path",
+          "is_stale"
+        ],
+        "title": "TimelineResponse",
+        "type": "object"
+      },
+      "TimelineScene": {
+        "additionalProperties": false,
+        "description": "Single scene entry with global video frame offsets and scene-local lines.",
+        "properties": {
+          "background": {
+            "description": "Assets-relative forward-slash PNG key for the scene background.",
+            "title": "Background",
+            "type": "string"
+          },
+          "camera": {
+            "$ref": "#/components/schemas/Camera"
+          },
+          "characters": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineCharacter"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "duration_frames": {
+            "description": "Total scene frames (end_frame - start_frame); sum of pads, lines, and gaps.",
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Frames",
+            "type": "integer"
+          },
+          "end_frame": {
+            "description": "Global exclusive end frame in the final assembled video.",
+            "exclusiveMinimum": 0.0,
+            "title": "End Frame",
+            "type": "integer"
+          },
+          "id": {
+            "minimum": 1.0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineLine"
+            },
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "music": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional assets-relative forward-slash WAV key for background music.",
+            "title": "Music"
+          },
+          "sfx": {
+            "description": "List of assets-relative forward-slash WAV keys for scene SFX.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sfx",
+            "type": "array"
+          },
+          "start_frame": {
+            "description": "Global inclusive start frame in the final assembled video.",
+            "minimum": 0.0,
+            "title": "Start Frame",
+            "type": "integer"
+          },
+          "time_of_day": {
+            "$ref": "#/components/schemas/TimeOfDay"
+          }
+        },
+        "required": [
+          "id",
+          "start_frame",
+          "end_frame",
+          "duration_frames",
+          "background",
+          "time_of_day",
+          "camera",
+          "lines"
+        ],
+        "title": "TimelineScene",
+        "type": "object"
+      },
+      "UserResponse": {
+        "description": "Public representation of an authenticated user (never exposes password_hash).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "created_at"
+        ],
+        "title": "UserResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VoiceConfig": {
+        "description": "Provider-specific voice settings for a character.",
+        "properties": {
+          "language": {
+            "default": "hi",
+            "enum": [
+              "hi",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "voice_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Voice Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voice_id"
+        ],
+        "title": "VoiceConfig",
+        "type": "object"
+      },
+      "VoiceProjectRequest": {
+        "additionalProperties": false,
+        "description": "Optional request payload for POST /projects/{id}/voice.",
+        "properties": {
+          "allow_needs_review": {
+            "default": false,
+            "title": "Allow Needs Review",
+            "type": "boolean"
+          }
+        },
+        "title": "VoiceProjectRequest",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Backend API for converting scripts and characters into animated 2D MP4s.",
+    "title": "StoryToon API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "description": "Authenticate an existing user with constant-time Argon2 verification.",
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "description": "Clear the authentication cookie.",
+        "operationId": "logout_auth_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "description": "Return the currently authenticated user.",
+        "operationId": "me_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/register": {
+      "post": {
+        "description": "Register a new user account, hash password with Argon2, and set session cookie.",
+        "operationId": "register_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/backgrounds": {
+      "get": {
+        "description": "List built-in and current-user custom backgrounds.",
+        "operationId": "list_backgrounds_backgrounds_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BackgroundResponse"
+                  },
+                  "title": "Response List Backgrounds Backgrounds Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Backgrounds",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/backgrounds/upload": {
+      "post": {
+        "description": "Validate and save a user-owned custom background under assets/custom/<user-uuid>/.",
+        "operationId": "upload_background_backgrounds_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_background_backgrounds_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Background",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/characters": {
+      "get": {
+        "description": "List built-in and current-user custom characters.",
+        "operationId": "list_characters_characters_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CharacterResponse"
+                  },
+                  "title": "Response List Characters Characters Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Characters",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/characters/upload": {
+      "post": {
+        "description": "Validate and save a user-owned custom character under assets/custom/<user-uuid>/.",
+        "operationId": "upload_character_characters_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_character_characters_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Character",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Report app, database, and Redis readiness without crashing when deps are down.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/media/assets/{path}": {
+      "get": {
+        "description": "Serve static media from assets/, scoping custom/<user-uuid>/ strictly to its owner.",
+        "operationId": "get_asset_media_media_assets__path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "title": "Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Asset Media",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/media/storage/audio/{filename}": {
+      "get": {
+        "description": "Dev-only legacy audio route (disabled by default; use /projects/{id}/media/audio/...).",
+        "operationId": "get_voiced_audio_media_media_storage_audio__filename__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Voiced Audio Media",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/media/storage/output/{filename}": {
+      "get": {
+        "description": "Dev-only legacy output route (disabled by default; use /projects/{id}/render/download).",
+        "operationId": "get_rendered_output_media_media_storage_output__filename__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rendered Output Media",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/music": {
+      "get": {
+        "description": "List built-in background music tracks with relative media URLs.",
+        "operationId": "list_music_music_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MusicResponse"
+                  },
+                  "title": "Response List Music Music Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Music",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/projects": {
+      "get": {
+        "description": "Return a paginated list of projects owned by the authenticated user.",
+        "operationId": "list_projects_projects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Projects",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Create a new user-owned project after validating script size and selected characters.",
+        "operationId": "create_project_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}": {
+      "delete": {
+        "description": "Delete an owned project and cascade-remove its owned files from storage.",
+        "operationId": "delete_project_projects__project_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "get": {
+        "description": "Return a single owned project by ID.",
+        "operationId": "get_project_projects__project_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project",
+        "tags": [
+          "projects"
+        ]
+      },
+      "patch": {
+        "description": "Update title, script, language, or selected_characters on an owned project.",
+        "operationId": "update_project_projects__project_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/analyze": {
+      "post": {
+        "description": "Analyze an owned project's script into Scene JSON using a threadpool worker.",
+        "operationId": "analyze_project_projects__project_id__analyze_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyze Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/cancel": {
+      "post": {
+        "description": "Cancel an active generate or render job for an owned project.",
+        "operationId": "cancel_project_job_projects__project_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Project Job",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/download": {
+      "get": {
+        "description": "Download alias for /projects/{id}/render/download.",
+        "operationId": "download_project_video_alias_projects__project_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Project Video Alias",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/generate": {
+      "post": {
+        "description": "Run the full resumable pipeline (analyze -> voice -> timeline -> render) asynchronously.",
+        "operationId": "generate_project_projects__project_id__generate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/GenerateProjectRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/media/audio/{filename}": {
+      "get": {
+        "description": "Serve project-owned voiced WAV files after strict ownership and project-reference checks.",
+        "operationId": "get_project_audio_media_projects__project_id__media_audio__filename__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "filename",
+            "required": true,
+            "schema": {
+              "title": "Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Audio Media",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/render": {
+      "get": {
+        "description": "Return current render state, progress, error message, download key, and staleness.",
+        "operationId": "get_project_render_projects__project_id__render_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Render",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Queue and run a video render asynchronously via the configured ProjectJobRunner.",
+        "operationId": "render_project_projects__project_id__render_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RenderProjectRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Render Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/render/cancel": {
+      "post": {
+        "description": "Cancel an active project render, kill its process tree, and keep finished clips.",
+        "operationId": "cancel_project_render_projects__project_id__render_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Project Render",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/render/download": {
+      "get": {
+        "description": "Download the latest non-stale rendered MP4 for an owned project.",
+        "operationId": "download_project_render_projects__project_id__render_download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Project Render",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/scenes": {
+      "put": {
+        "description": "Validate and save user scene edits, invalidating voice, timeline, and render state.",
+        "operationId": "update_project_scenes_projects__project_id__scenes_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectScenesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project Scenes",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/status": {
+      "get": {
+        "description": "Return unified stage, percent, scenes_done, errors, and download URL for an owned project.",
+        "operationId": "get_project_status_projects__project_id__status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Status",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/timeline": {
+      "get": {
+        "description": "Return authoritative DB timeline_json with staleness and disk-snapshot hash checks.",
+        "operationId": "get_project_timeline_projects__project_id__timeline_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Timeline",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Build frame-exact timeline.json from voiced scene_json, persist to DB, and snapshot.",
+        "operationId": "build_project_timeline_projects__project_id__timeline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Project Timeline",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/projects/{project_id}/voice": {
+      "post": {
+        "description": "Synthesize dialogue audio for an owned analyzed project using a threadpool worker.",
+        "operationId": "voice_project_projects__project_id__voice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VoiceProjectRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/sfx": {
+      "get": {
+        "description": "List built-in sound effects with relative media URLs.",
+        "operationId": "list_sfx_sfx_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SfxResponse"
+                  },
+                  "title": "Response List Sfx Sfx Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Sfx",
+        "tags": [
+          "assets"
+        ]
+      }
+    }
+  }
+}
