@@ -58,19 +58,21 @@ curl.exe -sS http://127.0.0.1:8000/health
 curl.exe -sS http://127.0.0.1:8000/characters
 curl.exe -sS http://127.0.0.1:8000/backgrounds
 ```
-Run the LLM diagnostic ping, script analyzer evaluation, or offline Hindi voicing check across `samples/` (use `--mock` / `FakeTTSProvider` offline without live API calls, or configure keys in `.env` for live services):
+Run the LLM diagnostic ping, script analyzer evaluation, offline Hindi voicing check, or timeline build across `samples/` (use `--mock` / `FakeTTSProvider` offline without live API calls, or configure keys in `.env` for live services):
 ```powershell
 .\.venv\Scripts\python.exe scripts\llm_ping.py --mock
 .\.venv\Scripts\python.exe scripts\evaluate_analyzer.py --mock
 .\.venv\Scripts\python.exe scripts\voice_sample.py
+.\.venv\Scripts\python.exe scripts\timeline_sample.py
 ```
 Regenerate placeholder sample assets if needed:
 ```powershell
 .\.venv\Scripts\python.exe scripts\generate_sample_assets.py
 ```
-Regenerate the Scene JSON Schema (`docs/scene.schema.json`) after model changes:
+Regenerate the Scene and Timeline JSON Schemas (`docs/scene.schema.json`, `docs/timeline.schema.json`) after model changes:
 ```powershell
 .\.venv\Scripts\python.exe scripts\export_scene_schema.py
+.\.venv\Scripts\python.exe scripts\export_timeline_schema.py
 ```
 
 ### 3. Renderer (`renderer/`)
