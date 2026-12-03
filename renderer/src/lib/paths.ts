@@ -1,7 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { RENDER_SAFETY_LIMITS } from "../config/animation.ts";
-import { TimelineValidationError, validateRelativeAssetKey, type TimelineDocument } from "./timeline.ts";
+import {
+  TimelineValidationError,
+  validateRelativeAssetKey,
+  type RenderQuality,
+} from "./timeline.ts";
+
+export type { RenderQuality };
 
 export class UnsafePathError extends Error {
   constructor(message: string) {
@@ -9,8 +15,6 @@ export class UnsafePathError extends Error {
     this.name = "UnsafePathError";
   }
 }
-
-export type RenderQuality = "draft" | "final";
 
 function isWithinDirectory(candidatePath: string, rootDir: string): boolean {
   const rel = path.relative(rootDir, candidatePath);
@@ -175,20 +179,4 @@ export function resolveRenderConcurrency(
     );
   }
   return Math.min(RENDER_SAFETY_LIMITS.maxConcurrency, parsed);
-}
-
-export function resolveQualityDimensions(
-  timeline: TimelineDocument,
-  quality: RenderQuality,
-): { width: number; height: number } {
-  if (quality === "draft") {
-    return {
-      width: RENDER_SAFETY_LIMITS.draftWidth,
-      height: RENDER_SAFETY_LIMITS.draftHeight,
-    };
-  }
-  return {
-    width: timeline.width,
-    height: timeline.height,
-  };
 }

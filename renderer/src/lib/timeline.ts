@@ -1,4 +1,7 @@
+import { RENDER_SAFETY_LIMITS } from "../config/animation.ts";
+
 export type AllowedFps = 24 | 25 | 30 | 50 | 60;
+export type RenderQuality = "draft" | "final";
 export type Position = "left" | "center" | "right";
 export type CameraType = "static" | "slow_zoom_in" | "slow_zoom_out" | "pan_left" | "pan_right";
 export type TimeOfDay = "day" | "evening" | "night" | "indoor";
@@ -376,4 +379,20 @@ export function getTimelineScene(timeline: TimelineDocument, sceneId: number): T
     throw new TimelineValidationError(`Scene id ${sceneId} not found in timeline.`);
   }
   return found;
+}
+
+export function resolveQualityDimensions(
+  timeline: Pick<TimelineDocument, "width" | "height">,
+  quality: RenderQuality,
+): { width: number; height: number } {
+  if (quality === "draft") {
+    return {
+      width: RENDER_SAFETY_LIMITS.draftWidth,
+      height: RENDER_SAFETY_LIMITS.draftHeight,
+    };
+  }
+  return {
+    width: timeline.width,
+    height: timeline.height,
+  };
 }
