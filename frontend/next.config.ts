@@ -30,6 +30,7 @@ const nextConfig: NextConfig = {
     externalDir: true,
   },
   turbopack: {
+    root: path.resolve(__dirname, ".."),
     resolveAlias: {
       "@renderer-shared": "../renderer/src",
     },
