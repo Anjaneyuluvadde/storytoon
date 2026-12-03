@@ -118,12 +118,42 @@ export async function concatSceneClips(options: ConcatSceneClipsOptions): Promis
   const outputDir = path.dirname(options.outputPath);
   fs.mkdirSync(outputDir, { recursive: true });
 
+  const videoOnlyPaths: string[] = [];
+  for (let i = 0; i < options.scenes.length; i += 1) {
+    const clip = options.scenes[i]!;
+    const vOnlyPath = path.join(options.tempDir, `video_only_${i}.mp4`);
+    // Strip the AAC stream (and negative audio priming timestamps) before concat demuxing
+    // so video PTS/DTS stays strictly uniform at constant FPS starting at 0.000000s.
+    await runChildWithTimeout(
+      "ffmpeg",
+      [
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        path.resolve(clip.clipPath),
+        "-an",
+        "-c:v",
+        "copy",
+        "-avoid_negative_ts",
+        "make_zero",
+        vOnlyPath,
+      ],
+      {
+        cwd: options.tempDir,
+        timeoutMs: 30_000,
+        signal: options.signal,
+      },
+    );
+    videoOnlyPaths.push(vOnlyPath);
+  }
+
   const videoListPath = path.join(options.tempDir, "video_concat.txt");
   const filterScriptPath = path.join(options.tempDir, "audio_filter.txt");
 
   const videoListLines = ["ffconcat version 1.0"];
-  for (const clip of options.scenes) {
-    videoListLines.push(`file ${escapeFfconcatPath(clip.clipPath)}`);
+  for (const vOnlyPath of videoOnlyPaths) {
+    videoListLines.push(`file ${escapeFfconcatPath(vOnlyPath)}`);
   }
   fs.writeFileSync(videoListPath, videoListLines.join("\n") + "\n", "utf-8");
 
@@ -190,6 +220,16 @@ export async function concatSceneClips(options: ConcatSceneClipsOptions): Promis
     if (metadata.pixFmt !== "yuv420p" || metadata.colorSpace !== "bt709") {
       throw new Error(
         `Concatenated video format ${metadata.pixFmt}/${metadata.colorSpace} != yuv420p/bt709.`,
+      );
+    }
+    const [avgNum, avgDen] = metadata.avgFrameRate.split("/").map(Number);
+    const avgFps =
+      avgNum !== undefined && avgDen !== undefined && avgDen > 0 && Number.isFinite(avgNum)
+        ? avgNum / avgDen
+        : NaN;
+    if (!Number.isFinite(avgFps) || Math.abs(avgFps - options.timeline.fps) > 0.01) {
+      throw new Error(
+        `Concatenated avg_frame_rate ${metadata.avgFrameRate} does not match constant ${options.timeline.fps} fps.`,
       );
     }
     const maxAllowedDiffSec = 1 / options.timeline.fps;
