@@ -8,6 +8,7 @@
     "build": "remotion bundle src/index.ts --out-dir dist",
     "test": "node --test --experimental-strip-types tests/*.test.ts",
     "render:scene": "node --experimental-strip-types src/cli/render-scene.ts",
+    "render:project": "node --experimental-strip-types src/cli/render-project.ts",
     "render:still": "node --experimental-strip-types src/cli/render-still.ts",
     "render:smoke": "node --experimental-strip-types src/cli/smoke.ts",
     "typecheck": "tsc --noEmit",

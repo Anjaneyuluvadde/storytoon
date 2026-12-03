@@ -7,6 +7,13 @@ export class ChildProcessTimeoutError extends Error {
   }
 }
 
+export class ChildProcessCancelledError extends Error {
+  constructor(message = "Render child process cancelled.") {
+    super(message);
+    this.name = "ChildProcessCancelledError";
+  }
+}
+
 export function killProcessTree(pid: number): void {
   if (!Number.isInteger(pid) || pid <= 0) {
     return;
@@ -37,6 +44,8 @@ export interface RunChildOptions {
   readonly cwd: string;
   readonly timeoutMs: number;
   readonly env?: NodeJS.ProcessEnv;
+  readonly signal?: AbortSignal;
+  readonly onSpawn?: (pid: number) => void;
 }
 
 export interface RunChildResult {
@@ -50,6 +59,10 @@ export function runChildWithTimeout(
   args: readonly string[],
   options: RunChildOptions,
 ): Promise<RunChildResult> {
+  if (options.signal?.aborted) {
+    return Promise.reject(new ChildProcessCancelledError());
+  }
+
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args], {
       cwd: options.cwd,
@@ -59,9 +72,36 @@ export function runChildWithTimeout(
       windowsHide: true,
     });
 
+    if (child.pid !== undefined && options.onSpawn) {
+      options.onSpawn(child.pid);
+    }
+
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let settled = false;
+
+    const cleanupSignal = () => {
+      if (options.signal) {
+        options.signal.removeEventListener("abort", onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      cleanupSignal();
+      if (child.pid !== undefined) {
+        killProcessTree(child.pid);
+      }
+      reject(new ChildProcessCancelledError());
+    };
+
+    if (options.signal) {
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    }
 
     child.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
@@ -72,6 +112,7 @@ export function runChildWithTimeout(
           return;
         }
         settled = true;
+        cleanupSignal();
         if (child.pid !== undefined) {
           killProcessTree(child.pid);
         }
@@ -92,6 +133,7 @@ export function runChildWithTimeout(
       }
       settled = true;
       clearTimeout(timer);
+      cleanupSignal();
       if (child.pid !== undefined) {
         killProcessTree(child.pid);
       }
@@ -104,6 +146,7 @@ export function runChildWithTimeout(
       }
       settled = true;
       clearTimeout(timer);
+      cleanupSignal();
       const stdout = Buffer.concat(stdoutChunks).toString("utf-8");
       const stderr = Buffer.concat(stderrChunks).toString("utf-8");
       if (code !== 0) {

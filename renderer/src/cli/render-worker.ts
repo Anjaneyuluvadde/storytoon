@@ -32,7 +32,22 @@ interface StillJob {
   readonly timeoutMs: number;
 }
 
-type WorkerJob = SceneJob | StillJob;
+interface PreparedSceneJob {
+  readonly mode: "prepared-scene";
+  readonly serveUrl: string;
+  readonly timelinePath: string;
+  readonly sceneId: number;
+  readonly outputPath: string;
+  readonly quality: RenderQuality;
+  readonly subtitles: boolean;
+  readonly watermark: boolean;
+  readonly noMusic: boolean;
+  readonly noSfx: boolean;
+  readonly concurrency: number;
+  readonly timeoutMs: number;
+}
+
+type WorkerJob = SceneJob | StillJob | PreparedSceneJob;
 
 async function main(): Promise<void> {
   const jobFileIdx = process.argv.indexOf("--job-file");
@@ -45,6 +60,26 @@ async function main(): Promise<void> {
   const rawTimeline: unknown = JSON.parse(fs.readFileSync(job.timelinePath, "utf-8"));
   const timeline = validateTimelineDocument(rawTimeline);
   const scene = getTimelineScene(timeline, job.sceneId);
+
+  if (job.mode === "prepared-scene") {
+    const renderStartedAt = Date.now();
+    const info = await renderPreparedScene({
+      serveUrl: job.serveUrl,
+      timeline,
+      sceneId: job.sceneId,
+      outputPath: job.outputPath,
+      quality: job.quality,
+      subtitles: job.subtitles,
+      watermark: job.watermark,
+      noMusic: job.noMusic,
+      noSfx: job.noSfx,
+      concurrency: job.concurrency,
+      timeoutInMilliseconds: job.timeoutMs,
+    });
+    const renderSec = Number(((Date.now() - renderStartedAt) / 1000).toFixed(2));
+    process.stdout.write(JSON.stringify({ ...info, bundleSec: 0, renderSec }) + "\n");
+    return;
+  }
 
   const rendererDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const entryPoint = path.join(rendererDir, "src", "index.ts");

@@ -10,10 +10,22 @@ export interface FontSubsetSpec {
 export const RENDER_SAFETY_LIMITS = {
   defaultConcurrency: 1,
   maxConcurrency: 2,
+  defaultWorkers: 1,
+  maxWorkers: 2,
   defaultQuality: "draft" as const,
   draftWidth: 854,
   draftHeight: 480,
   defaultTimeoutMs: 180_000,
+  defaultCooldownSec: 0,
+  maxCooldownSec: 60,
+  defaultSceneCacheMaxMb: 2048,
+  defaultMinFreeDiskMb: 1024,
+  defaultOutputRetentionPerProject: 5,
+  maxFinalEstimateWithoutAllowLongSec: 3600,
+  // Measured on this machine: 287 draft frames = 43.94s (0.153s/f), 105 final 1080p frames = 42.66s (0.406s/f).
+  measuredBundleSec: 57,
+  measuredDraftSecPerFrame: 0.153,
+  measuredFinalSecPerFrame: 0.406,
 } as const;
 
 export const ANIMATION_CONFIG = {
