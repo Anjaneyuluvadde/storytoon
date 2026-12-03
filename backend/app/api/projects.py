@@ -269,6 +269,13 @@ def voice_project(
             provider=provider,
             project_id=str(project.id),
         )
+    except TTSConfigError as exc:
+        safe_msg = redact_secret(str(exc), secret_list)
+        project.voice_status = "voice_failed"
+        project.error_message = safe_msg
+        project.updated_at = utc_now()
+        db.commit()
+        raise HTTPException(status_code=503, detail=safe_msg) from exc
     except VoicingPreconditionError as exc:
         safe_msg = redact_secret(str(exc), secret_list)
         project.voice_status = "voice_failed"

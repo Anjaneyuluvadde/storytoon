@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9_]+$")
 VOICE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+LiveTTSProvider = Literal["azure", "elevenlabs"]
 
 
 def _validate_slug(value: str, field_name: str) -> str:
@@ -17,9 +18,8 @@ def _validate_slug(value: str, field_name: str) -> str:
 
 
 class VoiceConfig(BaseModel):
-    """Voice settings for a character."""
+    """Provider-specific voice settings for a character."""
 
-    provider: Literal["elevenlabs", "azure"]
     voice_id: str = Field(..., min_length=1, max_length=128)
     language: Literal["hi", "en"] = "hi"
 
@@ -39,7 +39,7 @@ class CharacterManifest(BaseModel):
 
     id: str
     display_name: str = Field(..., min_length=1, max_length=80)
-    voice: VoiceConfig
+    voices: dict[LiveTTSProvider, VoiceConfig] = Field(default_factory=dict)
     default_pose: str
     poses: dict[str, str] = Field(..., min_length=1)
     expressions: dict[str, str] = Field(..., min_length=1)
@@ -111,7 +111,7 @@ class CharacterResponse(BaseModel):
 
     id: str
     display_name: str
-    voice: VoiceConfig
+    voices: dict[LiveTTSProvider, VoiceConfig]
     default_pose: str
     poses: dict[str, str]
     expressions: dict[str, str]

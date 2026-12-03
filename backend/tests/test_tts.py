@@ -37,7 +37,11 @@ from app.services.tts import (
     try_read_cached_audio,
 )
 from app.services.tts.fake_provider import _generate_soft_tone_wav
-from app.services.voicer import detect_line_language, voice_project_scenes
+from app.services.voicer import (
+    VoicingPreconditionError,
+    detect_line_language,
+    voice_project_scenes,
+)
 
 
 class _FakeLLMForVoice:
@@ -260,7 +264,7 @@ def test_language_routing_and_character_vs_narrator_voice_selection(tmp_path: Pa
     ) == ("fake", "hi-IN-SwaraNeural")
     assert resolve_line_provider_and_voice(
         speaker="narrator", line_language="en", library=library, settings=fake_settings
-    ) == ("fake", "en-IN-NeerjaNeural")
+    ) == ("fake", "fake-narrator-en")
 
     el_settings = Settings(
         app_env="test",
@@ -272,10 +276,27 @@ def test_language_routing_and_character_vs_narrator_voice_selection(tmp_path: Pa
     )
     assert resolve_line_provider_and_voice(
         speaker="ramu", line_language="hi", library=library, settings=el_settings
-    ) == ("azure", "hi-IN-MadhurNeural")
+    ) == ("elevenlabs", "placeholder_elevenlabs_ramu")
+    assert resolve_line_provider_and_voice(
+        speaker="sita", line_language="hi", library=library, settings=el_settings
+    ) == ("elevenlabs", "placeholder_elevenlabs_sita")
     assert resolve_line_provider_and_voice(
         speaker="narrator", line_language="hi", library=library, settings=el_settings
     ) == ("elevenlabs", "custom_el_hi")
+
+    az_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'lang_az.db').as_posix()}",
+        storage_dir=tmp_path,
+        tts_provider="azure",
+        _env_file=None,
+    )
+    assert resolve_line_provider_and_voice(
+        speaker="ramu", line_language="hi", library=library, settings=az_settings
+    ) == ("azure", "hi-IN-MadhurNeural")
+    assert resolve_line_provider_and_voice(
+        speaker="narrator", line_language="hi", library=library, settings=az_settings
+    ) == ("azure", "hi-IN-MadhurNeural")
 
     assert isinstance(create_tts_provider("fake", fake_settings), FakeTTSProvider)
     with pytest.raises(TTSConfigError, match="ELEVENLABS_API_KEY"):
@@ -288,7 +309,7 @@ def test_hostile_voice_ids_regions_and_ssml_xml_escaping(tmp_path: Path) -> None
     """Hostile voice IDs/regions are rejected; valid voices URL-quote and SSML XML-escapes."""
     for bad_voice in ("../admin?x=1", "voice\"onload=\"1", "bad voice", "a/b"):
         with pytest.raises(ValueError):
-            VoiceConfig(provider="azure", voice_id=bad_voice, language="hi")
+            VoiceConfig(voice_id=bad_voice, language="hi")
 
         fake_provider = FakeTTSProvider(storage_dir=tmp_path)
         with pytest.raises(TTSConfigError):
@@ -954,3 +975,60 @@ def test_scene_voice_status_invariant_across_lifecycle(tmp_path: Path) -> None:
         assert reanalyzed["status"] == "analyzed"
         assert reanalyzed["voice_status"] is None
         _assert_voice_scene_invariant(reanalyzed)
+
+
+def test_missing_live_voice_fails_before_any_synthesis_and_fake_needs_no_voice(
+    tmp_path: Path,
+) -> None:
+    """Missing live voice fails before line 1; fake works even with voices={}."""
+    custom_assets = tmp_path / "assets"
+    shutil.copytree(REPO_ROOT / "assets", custom_assets)
+    sita_manifest_path = custom_assets / "characters" / "sita" / "manifest.json"
+    sita_data = json.loads(sita_manifest_path.read_text(encoding="utf-8"))
+    sita_data["voices"] = {}
+    sita_manifest_path.write_text(json.dumps(sita_data), encoding="utf-8")
+
+    library = AssetLibrary.load(custom_assets)
+    scene_payload = _sample_scene_payload()
+
+    # Fake mode succeeds even when sita has voices={}
+    fake_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'fake_empty.db').as_posix()}",
+        storage_dir=tmp_path / "fake_storage",
+        assets_dir=custom_assets,
+        tts_provider="fake",
+        _env_file=None,
+    )
+    fake_tts = FakeTTSProvider(storage_dir=fake_settings.storage_dir)
+    voiced = voice_project_scenes(
+        scene_json=scene_payload,
+        project_language="auto",
+        library=library,
+        settings=fake_settings,
+        provider=fake_tts,
+    )
+    assert voiced.synthesized_count == 3
+
+    # Live provider fails on sita BEFORE synthesizing line 1 (ramu) or line 2 (narrator)
+    el_settings = Settings(
+        app_env="test",
+        database_url=f"sqlite:///{(tmp_path / 'el_missing.db').as_posix()}",
+        storage_dir=tmp_path / "el_storage",
+        assets_dir=custom_assets,
+        tts_provider="elevenlabs",
+        elevenlabs_api_key="sk_test_fake_key_1234567890123456",
+        _env_file=None,
+    )
+    tracking_tts = FakeTTSProvider(storage_dir=el_settings.storage_dir)
+    with pytest.raises(VoicingPreconditionError) as exc_info:
+        voice_project_scenes(
+            scene_json=scene_payload,
+            project_language="auto",
+            library=library,
+            settings=el_settings,
+            provider=tracking_tts,
+        )
+    assert "sita" in str(exc_info.value)
+    assert "elevenlabs" in str(exc_info.value)
+    assert tracking_tts.synthesis_calls == 0

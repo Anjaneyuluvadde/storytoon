@@ -9,6 +9,7 @@ from app.schemas.scene import SceneDocument
 from app.services.asset_library import AssetLibrary
 from app.services.scene_validator import parse_scene_document
 from app.services.tts import (
+    TTSConfigError,
     TTSLanguage,
     TTSProvider,
     TTSProviderName,
@@ -116,48 +117,64 @@ def voice_project_scenes(
         scene.model_copy(update={"dialogue": list(scene.dialogue)})
         for scene in document.scenes
     ]
-    synthesized_count = 0
-    cached_count = 0
-
-    for scene in updated_scenes:
+    planned_lines: list[tuple[int, int, TTSLanguage, TTSProviderName, str]] = []
+    for scene_idx, scene in enumerate(updated_scenes):
         for line_idx, line in enumerate(scene.dialogue):
-            line_num = line_idx + 1
+            line_lang = detect_line_language(line.text, project_language)
             try:
-                line_lang = detect_line_language(line.text, project_language)
                 target_provider_name, voice_id = resolve_line_provider_and_voice(
                     speaker=line.speaker,
                     line_language=line_lang,
                     library=library,
                     settings=settings,
                 )
-                active_provider = _get_provider(target_provider_name)
-                result = active_provider.synthesize(
-                    text=line.text,
-                    voice=voice_id,
-                    language=line_lang,
-                )
-            except Exception as exc:
-                partial_doc = document.model_copy(update={"scenes": updated_scenes})
-                raise VoicingLineError(
-                    f"Voicing failed at scene {scene.id}, line {line_num} "
-                    f"(speaker={line.speaker}): {exc}",
-                    scene_id=scene.id,
-                    line_index=line_num,
-                    updated_scene_json=partial_doc.model_dump(mode="json"),
-                    cause=exc,
+            except TTSConfigError as exc:
+                raise VoicingPreconditionError(
+                    f"Cannot voice scene {scene.id}, line {line_idx + 1}: {exc}"
                 ) from exc
-
-            if result.cached:
-                cached_count += 1
-            else:
-                synthesized_count += 1
-
-            scene.dialogue[line_idx] = line.model_copy(
-                update={
-                    "audio_path": result.audio_path,
-                    "duration_sec": result.duration_sec,
-                }
+            planned_lines.append(
+                (scene_idx, line_idx, line_lang, target_provider_name, voice_id)
             )
+
+    if planned_lines:
+        _get_provider(planned_lines[0][3])
+
+    synthesized_count = 0
+    cached_count = 0
+
+    for scene_idx, line_idx, line_lang, target_provider_name, voice_id in planned_lines:
+        scene = updated_scenes[scene_idx]
+        line = scene.dialogue[line_idx]
+        line_num = line_idx + 1
+        try:
+            active_provider = _get_provider(target_provider_name)
+            result = active_provider.synthesize(
+                text=line.text,
+                voice=voice_id,
+                language=line_lang,
+            )
+        except Exception as exc:
+            partial_doc = document.model_copy(update={"scenes": updated_scenes})
+            raise VoicingLineError(
+                f"Voicing failed at scene {scene.id}, line {line_num} "
+                f"(speaker={line.speaker}): {exc}",
+                scene_id=scene.id,
+                line_index=line_num,
+                updated_scene_json=partial_doc.model_dump(mode="json"),
+                cause=exc,
+            ) from exc
+
+        if result.cached:
+            cached_count += 1
+        else:
+            synthesized_count += 1
+
+        scene.dialogue[line_idx] = line.model_copy(
+            update={
+                "audio_path": result.audio_path,
+                "duration_sec": result.duration_sec,
+            }
+        )
 
     final_doc = document.model_copy(update={"scenes": updated_scenes})
     logger.info(

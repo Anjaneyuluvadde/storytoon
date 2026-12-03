@@ -253,7 +253,7 @@ class AssetLibrary:
             response = CharacterResponse(
                 id=manifest.id,
                 display_name=manifest.display_name,
-                voice=manifest.voice,
+                voices=manifest.voices,
                 default_pose=manifest.default_pose,
                 poses=pose_urls,
                 expressions=expression_urls,

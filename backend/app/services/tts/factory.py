@@ -19,22 +19,38 @@ def resolve_line_provider_and_voice(
     library: AssetLibrary,
     settings: Settings,
 ) -> tuple[TTSProviderName, str]:
-    """Resolve the target TTS provider name and validated voice ID for a dialogue line."""
+    """Resolve the single project TTS provider and validated voice ID for a dialogue line."""
+    selected_provider = settings.tts_provider
+
+    if selected_provider == "fake":
+        if speaker == "narrator":
+            return "fake", validate_voice_id(f"fake-narrator-{line_language}")
+        manifest = library.get_character(speaker)
+        if manifest is None:
+            raise TTSConfigError(f"Speaker '{speaker}' is not present in the asset library.")
+        azure_voice = manifest.voices.get("azure")
+        if azure_voice is not None:
+            return "fake", validate_voice_id(azure_voice.voice_id)
+        any_voice = next(iter(manifest.voices.values()), None)
+        if any_voice is not None:
+            return "fake", validate_voice_id(any_voice.voice_id)
+        return "fake", validate_voice_id(f"fake-{speaker}")
+
     if speaker == "narrator":
-        if settings.tts_provider == "fake":
-            voice_id = settings.get_narrator_voice("azure", line_language)
-            return "fake", validate_voice_id(voice_id)
-        voice_id = settings.get_narrator_voice(settings.tts_provider, line_language)
-        return settings.tts_provider, validate_voice_id(voice_id)
+        voice_id = settings.get_narrator_voice(selected_provider, line_language)
+        return selected_provider, validate_voice_id(voice_id)
 
     manifest = library.get_character(speaker)
     if manifest is None:
         raise TTSConfigError(f"Speaker '{speaker}' is not present in the asset library.")
 
-    voice_id = validate_voice_id(manifest.voice.voice_id)
-    if settings.tts_provider == "fake":
-        return "fake", voice_id
-    return manifest.voice.provider, voice_id
+    voice_cfg = manifest.voices.get(selected_provider)
+    if voice_cfg is None:
+        raise TTSConfigError(
+            f"Character '{speaker}' has no voice configured for "
+            f"TTS_PROVIDER='{selected_provider}'."
+        )
+    return selected_provider, validate_voice_id(voice_cfg.voice_id)
 
 
 def create_tts_provider(

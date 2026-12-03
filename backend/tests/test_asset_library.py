@@ -177,6 +177,7 @@ def test_endpoints_return_relative_forward_slash_urls_only() -> None:
         assert len(characters) == 2
 
         for char in characters:
+            assert isinstance(char["voices"], dict)
             urls = (
                 list(char["poses"].values())
                 + list(char["expressions"].values())
@@ -300,3 +301,26 @@ def test_asset_library_public_accessors() -> None:
     assert music_tags == sorted(music_tags)
     assert library.has_music("light_village") is True
     assert library.has_music("missing_music") is False
+
+
+def test_character_voices_map_validation(tmp_path: Path) -> None:
+    """Character manifest accepts voices map (empty OK for fake) and rejects bad providers."""
+    assets_empty = _copy_sample_assets(tmp_path / "empty_voices")
+    ramu_manifest = assets_empty / "characters" / "ramu" / "manifest.json"
+    data = json.loads(ramu_manifest.read_text(encoding="utf-8"))
+    data["voices"] = {}
+    ramu_manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    lib = AssetLibrary.load(assets_empty)
+    ramu = lib.get_character("ramu")
+    assert ramu is not None
+    assert ramu.voices == {}
+
+    assets_bad = _copy_sample_assets(tmp_path / "bad_provider")
+    bad_manifest = assets_bad / "characters" / "ramu" / "manifest.json"
+    bad_data = json.loads(bad_manifest.read_text(encoding="utf-8"))
+    bad_data["voices"] = {"fake": {"voice_id": "v1", "language": "hi"}}
+    bad_manifest.write_text(json.dumps(bad_data), encoding="utf-8")
+
+    with pytest.raises(AssetLibraryError, match="Invalid character manifest"):
+        AssetLibrary.load(assets_bad)

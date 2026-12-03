@@ -160,13 +160,19 @@ def generate_all(assets_dir: Path = ASSETS_DIR) -> None:
         {
             "id": "ramu",
             "display_name": "Ramu",
-            "voice": {"provider": "azure", "voice_id": "hi-IN-MadhurNeural", "language": "hi"},
+            "voices": {
+                "azure": {"voice_id": "hi-IN-MadhurNeural", "language": "hi"},
+                "elevenlabs": {"voice_id": "placeholder_elevenlabs_ramu", "language": "hi"},
+            },
             "color": (37, 99, 235, 255),
         },
         {
             "id": "sita",
             "display_name": "Sita",
-            "voice": {"provider": "azure", "voice_id": "hi-IN-SwaraNeural", "language": "hi"},
+            "voices": {
+                "azure": {"voice_id": "hi-IN-SwaraNeural", "language": "hi"},
+                "elevenlabs": {"voice_id": "placeholder_elevenlabs_sita", "language": "hi"},
+            },
             "color": (219, 39, 119, 255),
         },
     ]
@@ -193,7 +199,7 @@ def generate_all(assets_dir: Path = ASSETS_DIR) -> None:
         manifest = {
             "id": char_id,
             "display_name": char["display_name"],
-            "voice": char["voice"],
+            "voices": char["voices"],
             "default_pose": "standing",
             "poses": pose_map,
             "expressions": expr_map,

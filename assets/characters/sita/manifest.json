@@ -1,10 +1,15 @@
 {
   "id": "sita",
   "display_name": "Sita",
-  "voice": {
-    "provider": "azure",
-    "voice_id": "hi-IN-SwaraNeural",
-    "language": "hi"
+  "voices": {
+    "azure": {
+      "voice_id": "hi-IN-SwaraNeural",
+      "language": "hi"
+    },
+    "elevenlabs": {
+      "voice_id": "placeholder_elevenlabs_sita",
+      "language": "hi"
+    }
   },
   "default_pose": "standing",
   "poses": {
